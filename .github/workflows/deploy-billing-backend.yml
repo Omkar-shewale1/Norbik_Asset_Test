@@ -17,7 +17,7 @@ concurrency:
 
 jobs:
   deploy:
-    runs-on: [self-hosted, Linux, X64, production]
+    runs-on: [self-hosted, Linux, X64, ubuntu26image]
 
     env:
       DEPLOY_ROOT: /opt/asset-production/billing-backend
