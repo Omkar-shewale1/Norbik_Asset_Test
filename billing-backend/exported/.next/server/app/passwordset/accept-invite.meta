@@ -1,0 +1,15 @@
+{
+  "headers": {
+    "x-nextjs-stale-time": "300",
+    "x-nextjs-prerender": "1",
+    "x-next-cache-tags": "_N_T_/layout,_N_T_/(auth)/layout,_N_T_/(auth)/(pages)/layout,_N_T_/(auth)/(pages)/passwordset/layout,_N_T_/(auth)/(pages)/passwordset/accept-invite/layout,_N_T_/(auth)/(pages)/passwordset/accept-invite/page,_N_T_/passwordset/accept-invite"
+  },
+  "routeCache": {
+    "key": "/route-cache/APP_PAGE/02ccec68f5b15a8c21efd825ce047b8f3d28bce37518d011a1049f163c087c72/$/passwordset/accept-invite",
+    "owner": {
+      "kind": "APP_PAGE",
+      "sourceRoute": "/(auth)/(pages)/passwordset/accept-invite/page"
+    },
+    "isFallback": false
+  }
+}

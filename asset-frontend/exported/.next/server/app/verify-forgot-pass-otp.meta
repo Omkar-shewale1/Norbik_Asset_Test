@@ -3,5 +3,13 @@
     "x-nextjs-stale-time": "300",
     "x-nextjs-prerender": "1",
     "x-next-cache-tags": "_N_T_/layout,_N_T_/(auth)/layout,_N_T_/(auth)/(pages)/layout,_N_T_/(auth)/(pages)/verify-forgot-pass-otp/layout,_N_T_/(auth)/(pages)/verify-forgot-pass-otp/page,_N_T_/verify-forgot-pass-otp"
+  },
+  "routeCache": {
+    "key": "/route-cache/APP_PAGE/31666fb8235fcb7d9cebec91fda3cb90cb513379ca3230fa82f9493848c5f42e/$/verify-forgot-pass-otp",
+    "owner": {
+      "kind": "APP_PAGE",
+      "sourceRoute": "/(auth)/(pages)/verify-forgot-pass-otp/page"
+    },
+    "isFallback": false
   }
 }

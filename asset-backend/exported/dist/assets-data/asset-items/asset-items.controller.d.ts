@@ -32,7 +32,7 @@ export declare class AssetItemsController {
             error_records: any[];
         };
     }>;
-    getAllItemData(search: string, customFiltersStr: string, res: Response): Promise<Response<any, Record<string, any>>>;
+    getAllItemData(search: string, customFiltersStr: string, req: Request, res: Response): Promise<Response<any, Record<string, any>>>;
     getTreeViewData(status: string, search: string, res: Response): Promise<Response<any, Record<string, any>>>;
     activateItem(asset_item_ids: number[]): Promise<{
         success: boolean;
@@ -60,7 +60,7 @@ export declare class AssetItemsController {
         message?: undefined;
     } | {
         success: boolean;
-        message: any;
+        message: string;
         data?: undefined;
     }>;
     fetchOrganizationAllAssetItems2(dto: ListViewDto, req: any): Promise<unknown>;
@@ -72,7 +72,7 @@ export declare class AssetItemsController {
     } | {
         success: boolean;
         message: string;
-        error: any;
+        error: string;
         data?: undefined;
     }>;
     fetchAllActiveItems2(searchQuery: string, category: string[] | string, subCategory: string[] | string, req: any): Promise<{
@@ -83,7 +83,7 @@ export declare class AssetItemsController {
     } | {
         success: boolean;
         message: string;
-        error: any;
+        error: string;
         data?: undefined;
     }>;
     getDepreciationList(): Promise<import("../stocks/entities/asset_stock_serials.entity").AssetStockSerials[]>;

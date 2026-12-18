@@ -150,16 +150,22 @@ CREATE VIEW ${schemaName}.dashboard_counts_live
          SELECT count(*) FILTER (WHERE asset_cost_centers.is_deleted = 0) AS total_cost_centers
            FROM ${schemaName}.asset_cost_centers
         ), software_base AS (
+         -- Keep this population aligned with the Software list's view_softwares definition.
          SELECT ass.asset_stocks_unique_id,
             ass.current_status_id,
             lbm.branch_id,
             sub.next_renewal_date
            FROM ${schemaName}.asset_stock_serials ass
-             JOIN ${schemaName}.assets a ON a.asset_id = ass.asset_id AND a.asset_sub_category_id = 15
+             JOIN ${schemaName}.asset_items ai ON ai.asset_item_id = ass.asset_item_id
+               AND ai.is_active = 1
+               AND ai.is_deleted = 0
+               AND ai.item_type::text = 'Virtual'
+             JOIN ${schemaName}.asset_sub_category sc ON sc.sub_category_id = ai.sub_category_id
+               AND sc.sub_category_name <> 'Perpetual'::text
              JOIN ${schemaName}.stocks s ON s.stock_id = ass.stock_id
              JOIN ${schemaName}.location_branch_mapping lbm ON lbm.location_mapping_id = s.location_id AND lbm.is_deleted = 0 AND lbm.is_active = 1
              LEFT JOIN ${schemaName}.asset_software_subscription sub ON sub.asset_stocks_unique_id = ass.asset_stocks_unique_id
-          WHERE ass.is_active = 1 AND ass.is_deleted = 0 AND ass.current_status_id <> 11 AND (COALESCE(current_setting('app.has_self_permission'::text, true), 'false'::text)::boolean = false OR (ass.created_by = COALESCE(current_setting('app.user_id'::text, true), '0'::text)::integer OR EXISTS (SELECT 1 FROM ${schemaName}.asset_mapping self_m WHERE self_m.asset_stocks_unique_id = ass.asset_stocks_unique_id AND self_m.target_type = 'USER' AND self_m.target_id = COALESCE(current_setting('app.user_id'::text, true), '0'::text)::integer AND self_m.is_active = 1 AND self_m.is_deleted = 0)))
+          WHERE ass.is_deleted = 0 AND ass.current_status_id <> 11 AND (COALESCE(current_setting('app.has_self_permission'::text, true), 'false'::text)::boolean = false OR (ass.created_by = COALESCE(current_setting('app.user_id'::text, true), '0'::text)::integer OR EXISTS (SELECT 1 FROM ${schemaName}.asset_mapping self_m WHERE self_m.asset_stocks_unique_id = ass.asset_stocks_unique_id AND self_m.target_type = 'USER' AND self_m.target_id = COALESCE(current_setting('app.user_id'::text, true), '0'::text)::integer AND self_m.is_active = 1 AND self_m.is_deleted = 0)))
         ), software_counts AS (
          SELECT software_base.branch_id,
             count(*) AS total_software,

@@ -178,11 +178,19 @@ let DeviceRepository = class DeviceRepository {
                 vendor: 'd.vendor',
                 mac: 'd.mac',
                 lastSeen: 'd.last_seen',
+                ports: 'COALESCE(cardinality(d.open_ports), 0)',
+                seenBy: `lower(array_to_string(ARRAY(
+          SELECT CASE lower(x) WHEN 'arp' THEN 'ARP' WHEN 'ping' THEN 'Ping'
+            WHEN 'mdns' THEN 'mDNS' WHEN 'ssdp' THEN 'SSDP' WHEN 'snmp' THEN 'SNMP'
+            WHEN 'netbios' THEN 'NetBIOS' WHEN 'http' THEN 'HTTP'
+            WHEN 'agent' THEN 'Collector' WHEN 'agent-scan' THEN 'Agent scan'
+            WHEN 'manual' THEN 'Manual' ELSE x END
+          FROM unnest(d.sources) WITH ORDINALITY AS u(x, o) ORDER BY o), ', '))`,
             };
             const mappedField = fieldMap[filters.sortField];
             if (mappedField) {
                 const direction = filters.sortDirection.toUpperCase() === 'ASC' ? 'ASC' : 'DESC';
-                orderByClause = `ORDER BY ${mappedField} ${direction}`;
+                orderByClause = `ORDER BY ${mappedField} ${direction}, d.id ${direction}`;
             }
         }
         const whereSql = clauses.length ? `WHERE ${clauses.join(' AND ')}` : '';
@@ -416,6 +424,14 @@ let DeviceRepository = class DeviceRepository {
                 vendor: 'd.vendor',
                 mac: 'd.mac',
                 lastSeen: 'd.last_seen',
+                ports: 'COALESCE(cardinality(d.open_ports), 0)',
+                seenBy: `lower(array_to_string(ARRAY(
+          SELECT CASE lower(x) WHEN 'arp' THEN 'ARP' WHEN 'ping' THEN 'Ping'
+            WHEN 'mdns' THEN 'mDNS' WHEN 'ssdp' THEN 'SSDP' WHEN 'snmp' THEN 'SNMP'
+            WHEN 'netbios' THEN 'NetBIOS' WHEN 'http' THEN 'HTTP'
+            WHEN 'agent' THEN 'Collector' WHEN 'agent-scan' THEN 'Agent scan'
+            WHEN 'manual' THEN 'Manual' ELSE x END
+          FROM unnest(d.sources) WITH ORDINALITY AS u(x, o) ORDER BY o), ', '))`,
             };
             const mappedField = fieldMap[filters.sortField];
             if (mappedField) {

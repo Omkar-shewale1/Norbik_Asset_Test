@@ -19,7 +19,7 @@ export declare class CredentialController {
     } | {
         status: boolean;
         message: string;
-        error: any;
+        error: string;
         credentials: any[];
     }>;
     create(body: CredentialUpsertInput, req: Request): Promise<{

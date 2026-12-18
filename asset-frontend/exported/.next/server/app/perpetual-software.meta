@@ -3,5 +3,13 @@
     "x-nextjs-stale-time": "300",
     "x-nextjs-prerender": "1",
     "x-next-cache-tags": "_N_T_/layout,_N_T_/(modules)/layout,_N_T_/(modules)/perpetual-software/layout,_N_T_/(modules)/perpetual-software/page,_N_T_/perpetual-software"
+  },
+  "routeCache": {
+    "key": "/route-cache/APP_PAGE/aecaa3c82baca4daab03f41928efb597312f4aeb2d2483a8db8cfc551e0b6f15/$/perpetual-software",
+    "owner": {
+      "kind": "APP_PAGE",
+      "sourceRoute": "/(modules)/perpetual-software/page"
+    },
+    "isFallback": false
   }
 }

@@ -16,7 +16,7 @@ export declare class RolesPermissionsController {
     } | {
         status: boolean;
         message: string;
-        error: any;
+        error: string;
         data?: undefined;
     }>;
     createRoleWithPermissions(dto: CreateRoleWithPermissionsDto, req: any): Promise<{

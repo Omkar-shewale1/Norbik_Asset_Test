@@ -52,7 +52,7 @@ export declare class AssetWorkingStatusService {
     } | {
         status: number;
         message: string;
-        error: any;
+        error: string;
         data?: undefined;
     }>;
     updateWorkingStatusData(updateAssetWorkingStatusDto: UpdateAssetWorkingStatusDto): Promise<{
@@ -63,6 +63,7 @@ export declare class AssetWorkingStatusService {
         };
     }>;
     resolveBulkSelectionIds(dto: any): Promise<number[]>;
+    private getWorkingStatusIdsInUseUnscoped;
     deleteWorkingStatusData(dto: DeleteAssetWorkingStatusDto): Promise<string>;
     disableWorkingStatusData(dto: DeleteAssetWorkingStatusDto): Promise<string>;
     enableWorkingStatusData(dto: DeleteAssetWorkingStatusDto): Promise<string>;

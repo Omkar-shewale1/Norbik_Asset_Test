@@ -1,358 +1,359 @@
 {
   "..\\node_modules\\jspdf\\dist\\jspdf.es.min.js -> canvg": {
-    "id": 34137,
+    "id": 11482,
     "files": [
-      "static/chunks/bc98253f.eda89940a145bae7.js",
-      "static/chunks/2121.d5b5f07b909d4305.js"
+      "static/chunks/bc98253f.a10c4032e9e478b3.js",
+      "static/chunks/4199.fe5966375d2ce361.js"
     ]
   },
   "..\\node_modules\\jspdf\\dist\\jspdf.es.min.js -> dompurify": {
-    "id": 10822,
+    "id": 82931,
     "files": [
-      "static/chunks/822.206ac46776cabab8.js"
+      "static/chunks/5312.bb34c7f242637a7b.js"
     ]
   },
   "..\\node_modules\\jspdf\\dist\\jspdf.es.min.js -> html2canvas": {
-    "id": 52699,
+    "id": 54264,
     "files": [
-      "static/chunks/ad2866b8.e93ec9749697d02c.js"
+      "static/chunks/ad2866b8.e13a3cf75ccf0eb8.js"
     ]
   },
   "..\\node_modules\\next\\dist\\client\\index.js -> ../pages/_app": {
-    "id": 90472,
+    "id": 45139,
     "files": [
-      "static/chunks/472.2c08b965bd9148e2.js"
+      "static/chunks/5139.e4ff9cc3669129ed.js"
     ]
   },
   "..\\node_modules\\next\\dist\\client\\index.js -> ../pages/_error": {
-    "id": 99341,
+    "id": 31646,
     "files": [
-      "static/chunks/9341.8181fde8cccea77c.js"
+      "static/chunks/1646.a93085a0445ba909.js"
     ]
   },
   "app\\(auth)\\api\\session.ts -> @/lib/themePreference": {
-    "id": 44351,
+    "id": 86796,
     "files": [
-      "static/chunks/4351.1e0d41151d6b04ff.js"
+      "static/chunks/6796.ca346c39b437cbfd.js"
     ]
   },
   "app\\(modules)\\policies\\page.tsx -> jspdf": {
-    "id": 26597,
+    "id": 55172,
     "files": [
-      "static/chunks/164f4fb6-6ffa6c3922ace311.js",
-      "static/chunks/2f0b94e8-5f4d2efd9161c0b9.js",
-      "static/chunks/6399-791813c922a9d245.js"
+      "static/chunks/164f4fb6-7634c7c1974e92fe.js",
+      "static/chunks/2f0b94e8-3186a98eb4c9012b.js",
+      "static/chunks/6241-45f323f72f249a6d.js"
     ]
   },
   "app\\(modules)\\project\\page.tsx -> ./components/AddEditViewProject": {
-    "id": 41670,
+    "id": 59371,
     "files": [
-      "static/chunks/1670.7e27df4b9633be55.js"
+      "static/chunks/9371.b518d451218f68dd.js"
     ]
   },
   "app\\(modules)\\project\\page.tsx -> @/app/(common)/(components)/ImportModal": {
-    "id": 89670,
+    "id": 45650,
     "files": [
-      "static/chunks/2170a4aa-27d4d56d753c787f.js",
-      "static/chunks/8345-20907c4e7eeb80bf.js",
-      "static/chunks/8199.f5ba517e48eb0a3b.js"
+      "static/chunks/2170a4aa-ec77d2b4930606fb.js",
+      "static/chunks/8237-d6811e8f75c4c396.js",
+      "static/chunks/5796.626e11cabdf36731.js"
     ]
   },
   "app\\(modules)\\setup\\components\\SetupStepBody.tsx -> ../../all-assets/page": {
-    "id": 3951,
+    "id": 75578,
     "files": [
-      "static/chunks/2170a4aa-27d4d56d753c787f.js",
-      "static/chunks/b1644e8c-5ea7b56e7c3a1366.js",
-      "static/chunks/5152-3d7e202eea8c9fc4.js",
-      "static/chunks/989-14915c4e409063e1.js",
-      "static/chunks/8034-6e6026f0f726f137.js",
-      "static/chunks/8698-b2494a462881c8e0.js",
-      "static/chunks/9855-ac4faaaafc613346.js",
-      "static/chunks/9613-f5d3231e145c0899.js",
-      "static/chunks/5213-2d8c270ea3860adb.js",
-      "static/chunks/1264-f0bd60b14b96752f.js",
-      "static/chunks/1878-7ddfc4e49f5c2db9.js",
-      "static/chunks/7368-a030167bca09c060.js",
-      "static/chunks/8275-5be51a680ad164f3.js",
-      "static/chunks/435-a0b683066dad4c57.js",
-      "static/chunks/1920-9b9a1ab83f84adba.js",
-      "static/chunks/8408-666a4bcb3aaf22c5.js",
-      "static/chunks/816-6b174f1fa881a496.js",
-      "static/chunks/3178-14906c7c65022786.js",
-      "static/chunks/8345-20907c4e7eeb80bf.js",
-      "static/chunks/1336-00e3e9079c963153.js",
-      "static/chunks/4031-589a4e7a01ee7eb9.js",
-      "static/chunks/2439-082894a5e79f234f.js",
-      "static/chunks/5464-9d1cb3ef630471cb.js",
-      "static/chunks/5390-98bbc394fcf42dd2.js",
-      "static/chunks/4783-ef3087ac13c333c7.js",
-      "static/chunks/1678-58bb1f223dc122fd.js",
-      "static/chunks/7484-e14cd18eedf1c6ad.js",
-      "static/chunks/3951-1154046283cbd25d.js"
+      "static/chunks/2170a4aa-ec77d2b4930606fb.js",
+      "static/chunks/b1644e8c-b2239fd16e798770.js",
+      "static/chunks/6093-16197d093fe42290.js",
+      "static/chunks/2905-a4a4a07e0a19fb68.js",
+      "static/chunks/4127-35d78e9d1074522e.js",
+      "static/chunks/7971-ee618eb700a45b61.js",
+      "static/chunks/3828-50135198591bcdf7.js",
+      "static/chunks/7520-2ff1b2e75cb76f80.js",
+      "static/chunks/2387-146135150e32d128.js",
+      "static/chunks/8730-8558c8e2e5b22cc2.js",
+      "static/chunks/1610-0adb27ae1f4c28ba.js",
+      "static/chunks/7180-ce1a8a954b875471.js",
+      "static/chunks/2585-03a1402379901907.js",
+      "static/chunks/2864-c259f3d84347059c.js",
+      "static/chunks/4708-ccd208dca4a71d36.js",
+      "static/chunks/2653-9a02e5048487111a.js",
+      "static/chunks/1681-0c5c4de168f81041.js",
+      "static/chunks/6008-8b113a97e5caa1e3.js",
+      "static/chunks/1407-e869a93541c4d2c7.js",
+      "static/chunks/8237-d6811e8f75c4c396.js",
+      "static/chunks/8165-c57a292fea38cf0a.js",
+      "static/chunks/1659-5df6bd495d211dce.js",
+      "static/chunks/8187-36c9888013674880.js",
+      "static/chunks/8948-1914c57dd4eb1cbf.js",
+      "static/chunks/5335-9cdf9f6f49fe67ea.js",
+      "static/chunks/9656-813068e08506ccc2.js",
+      "static/chunks/8185-b532e29a7dd98487.js",
+      "static/chunks/3409-3d43ceb119a475e4.js",
+      "static/chunks/5578-779e4e762dca3ef9.js"
     ]
   },
   "app\\(modules)\\setup\\components\\SetupStepBody.tsx -> ../../asset-location/components/Tabs/LocationTab": {
-    "id": 77213,
+    "id": 34468,
     "files": [
-      "static/chunks/2170a4aa-27d4d56d753c787f.js",
-      "static/chunks/5152-3d7e202eea8c9fc4.js",
-      "static/chunks/989-14915c4e409063e1.js",
-      "static/chunks/8034-6e6026f0f726f137.js",
-      "static/chunks/8698-b2494a462881c8e0.js",
-      "static/chunks/9855-ac4faaaafc613346.js",
-      "static/chunks/9613-f5d3231e145c0899.js",
-      "static/chunks/1264-f0bd60b14b96752f.js",
-      "static/chunks/9279-6a8b7ab514240d90.js",
-      "static/chunks/8275-5be51a680ad164f3.js",
-      "static/chunks/435-a0b683066dad4c57.js",
-      "static/chunks/2395-7209041cb47b6c10.js",
-      "static/chunks/8408-666a4bcb3aaf22c5.js",
-      "static/chunks/3178-14906c7c65022786.js",
-      "static/chunks/8345-20907c4e7eeb80bf.js",
-      "static/chunks/6377-3c6d7e7b002fcbfb.js",
-      "static/chunks/7213-c1f33737d3c550d6.js",
-      "static/chunks/3790.d33965164da85953.js"
+      "static/chunks/2170a4aa-ec77d2b4930606fb.js",
+      "static/chunks/6093-16197d093fe42290.js",
+      "static/chunks/2905-a4a4a07e0a19fb68.js",
+      "static/chunks/4127-35d78e9d1074522e.js",
+      "static/chunks/7971-ee618eb700a45b61.js",
+      "static/chunks/3828-50135198591bcdf7.js",
+      "static/chunks/7520-2ff1b2e75cb76f80.js",
+      "static/chunks/8730-8558c8e2e5b22cc2.js",
+      "static/chunks/6439-babc296c8d474e81.js",
+      "static/chunks/2864-c259f3d84347059c.js",
+      "static/chunks/4708-ccd208dca4a71d36.js",
+      "static/chunks/566-619b7bf3be785648.js",
+      "static/chunks/1681-0c5c4de168f81041.js",
+      "static/chunks/1407-e869a93541c4d2c7.js",
+      "static/chunks/8237-d6811e8f75c4c396.js",
+      "static/chunks/4807-8baa98041961c03b.js",
+      "static/chunks/4468-02a4d480ad3791d5.js",
+      "static/chunks/5299.63ae52d60fb85ad3.js"
     ]
   },
   "app\\(modules)\\setup\\components\\SetupStepBody.tsx -> ../../asset-location/components/Tabs/LocationTypes": {
-    "id": 683,
+    "id": 66745,
     "files": [
-      "static/chunks/5152-3d7e202eea8c9fc4.js",
-      "static/chunks/8034-6e6026f0f726f137.js",
-      "static/chunks/8698-b2494a462881c8e0.js",
-      "static/chunks/9855-ac4faaaafc613346.js",
-      "static/chunks/435-a0b683066dad4c57.js",
-      "static/chunks/2395-7209041cb47b6c10.js",
-      "static/chunks/8408-666a4bcb3aaf22c5.js",
-      "static/chunks/3178-14906c7c65022786.js",
-      "static/chunks/683-d774eedc676e5470.js",
-      "static/chunks/7908.d99117e827877184.js"
+      "static/chunks/6093-16197d093fe42290.js",
+      "static/chunks/2905-a4a4a07e0a19fb68.js",
+      "static/chunks/4127-35d78e9d1074522e.js",
+      "static/chunks/7971-ee618eb700a45b61.js",
+      "static/chunks/3828-50135198591bcdf7.js",
+      "static/chunks/2864-c259f3d84347059c.js",
+      "static/chunks/4708-ccd208dca4a71d36.js",
+      "static/chunks/566-619b7bf3be785648.js",
+      "static/chunks/1681-0c5c4de168f81041.js",
+      "static/chunks/1407-e869a93541c4d2c7.js",
+      "static/chunks/6745-0dd9dc4712892bd8.js",
+      "static/chunks/5158.9310f441e3a47cea.js"
     ]
   },
   "app\\(modules)\\setup\\components\\SetupStepBody.tsx -> ../../asset-setup/page": {
-    "id": 34301,
+    "id": 51012,
     "files": [
-      "static/chunks/5152-3d7e202eea8c9fc4.js",
-      "static/chunks/989-14915c4e409063e1.js",
-      "static/chunks/8034-6e6026f0f726f137.js",
-      "static/chunks/8698-b2494a462881c8e0.js",
-      "static/chunks/9855-ac4faaaafc613346.js",
-      "static/chunks/9613-f5d3231e145c0899.js",
-      "static/chunks/9515-dea1e7f01f3ec904.js",
-      "static/chunks/8275-5be51a680ad164f3.js",
-      "static/chunks/435-a0b683066dad4c57.js",
-      "static/chunks/2395-7209041cb47b6c10.js",
-      "static/chunks/8408-666a4bcb3aaf22c5.js",
-      "static/chunks/7024-6a27de057a849c9f.js",
-      "static/chunks/4301-cea4999711dc50b3.js"
+      "static/chunks/6093-16197d093fe42290.js",
+      "static/chunks/2905-a4a4a07e0a19fb68.js",
+      "static/chunks/4127-35d78e9d1074522e.js",
+      "static/chunks/7971-ee618eb700a45b61.js",
+      "static/chunks/3828-50135198591bcdf7.js",
+      "static/chunks/7520-2ff1b2e75cb76f80.js",
+      "static/chunks/6860-197d95e16f37cb87.js",
+      "static/chunks/2864-c259f3d84347059c.js",
+      "static/chunks/4708-ccd208dca4a71d36.js",
+      "static/chunks/566-619b7bf3be785648.js",
+      "static/chunks/1681-0c5c4de168f81041.js",
+      "static/chunks/9290-1c7cf01423292928.js",
+      "static/chunks/1012-954213fb9dc5e289.js"
     ]
   },
   "app\\(modules)\\setup\\components\\SetupStepBody.tsx -> ../../asset-stocks/page": {
-    "id": 32517,
+    "id": 74309,
     "files": [
-      "static/chunks/5152-3d7e202eea8c9fc4.js",
-      "static/chunks/989-14915c4e409063e1.js",
-      "static/chunks/8034-6e6026f0f726f137.js",
-      "static/chunks/8698-b2494a462881c8e0.js",
-      "static/chunks/9855-ac4faaaafc613346.js",
-      "static/chunks/9613-f5d3231e145c0899.js",
-      "static/chunks/5213-2d8c270ea3860adb.js",
-      "static/chunks/70-8bc34976921e8383.js",
-      "static/chunks/8275-5be51a680ad164f3.js",
-      "static/chunks/435-a0b683066dad4c57.js",
-      "static/chunks/2395-7209041cb47b6c10.js",
-      "static/chunks/1920-9b9a1ab83f84adba.js",
-      "static/chunks/3178-14906c7c65022786.js",
-      "static/chunks/1336-00e3e9079c963153.js",
-      "static/chunks/4031-589a4e7a01ee7eb9.js",
-      "static/chunks/5464-9d1cb3ef630471cb.js",
-      "static/chunks/5390-98bbc394fcf42dd2.js",
-      "static/chunks/9580-048121107fb3b662.js"
+      "static/chunks/6093-16197d093fe42290.js",
+      "static/chunks/2905-a4a4a07e0a19fb68.js",
+      "static/chunks/4127-35d78e9d1074522e.js",
+      "static/chunks/7971-ee618eb700a45b61.js",
+      "static/chunks/3828-50135198591bcdf7.js",
+      "static/chunks/7520-2ff1b2e75cb76f80.js",
+      "static/chunks/2387-146135150e32d128.js",
+      "static/chunks/7315-83cbbf38c4a0bfcb.js",
+      "static/chunks/2864-c259f3d84347059c.js",
+      "static/chunks/4708-ccd208dca4a71d36.js",
+      "static/chunks/566-619b7bf3be785648.js",
+      "static/chunks/2653-9a02e5048487111a.js",
+      "static/chunks/1407-e869a93541c4d2c7.js",
+      "static/chunks/8165-c57a292fea38cf0a.js",
+      "static/chunks/1659-5df6bd495d211dce.js",
+      "static/chunks/8948-1914c57dd4eb1cbf.js",
+      "static/chunks/5335-9cdf9f6f49fe67ea.js",
+      "static/chunks/1942-7e7e847721f407e9.js"
     ]
   },
   "app\\(modules)\\setup\\components\\SetupStepBody.tsx -> ../../cost-center/page": {
-    "id": 29548,
+    "id": 60500,
     "files": [
-      "static/chunks/2170a4aa-27d4d56d753c787f.js",
-      "static/chunks/5152-3d7e202eea8c9fc4.js",
-      "static/chunks/989-14915c4e409063e1.js",
-      "static/chunks/8034-6e6026f0f726f137.js",
-      "static/chunks/8698-b2494a462881c8e0.js",
-      "static/chunks/9855-ac4faaaafc613346.js",
-      "static/chunks/6447-f662a99300039d98.js",
-      "static/chunks/8275-5be51a680ad164f3.js",
-      "static/chunks/435-a0b683066dad4c57.js",
-      "static/chunks/2395-7209041cb47b6c10.js",
-      "static/chunks/8408-666a4bcb3aaf22c5.js",
-      "static/chunks/8345-20907c4e7eeb80bf.js",
-      "static/chunks/9548-75ef427a4b93717b.js"
+      "static/chunks/2170a4aa-ec77d2b4930606fb.js",
+      "static/chunks/6093-16197d093fe42290.js",
+      "static/chunks/2905-a4a4a07e0a19fb68.js",
+      "static/chunks/4127-35d78e9d1074522e.js",
+      "static/chunks/7971-ee618eb700a45b61.js",
+      "static/chunks/3828-50135198591bcdf7.js",
+      "static/chunks/7042-6d18a807d1e55c8c.js",
+      "static/chunks/2864-c259f3d84347059c.js",
+      "static/chunks/4708-ccd208dca4a71d36.js",
+      "static/chunks/566-619b7bf3be785648.js",
+      "static/chunks/1681-0c5c4de168f81041.js",
+      "static/chunks/8237-d6811e8f75c4c396.js",
+      "static/chunks/500-35bfea8087b1f3e0.js"
     ]
   },
   "app\\(modules)\\setup\\components\\SetupStepBody.tsx -> ../../item-settings/page": {
-    "id": 40509,
+    "id": 515,
     "files": [
-      "static/chunks/b1644e8c-5ea7b56e7c3a1366.js",
-      "static/chunks/5152-3d7e202eea8c9fc4.js",
-      "static/chunks/989-14915c4e409063e1.js",
-      "static/chunks/8034-6e6026f0f726f137.js",
-      "static/chunks/8698-b2494a462881c8e0.js",
-      "static/chunks/9855-ac4faaaafc613346.js",
-      "static/chunks/9613-f5d3231e145c0899.js",
-      "static/chunks/1264-f0bd60b14b96752f.js",
-      "static/chunks/1878-7ddfc4e49f5c2db9.js",
-      "static/chunks/7368-a030167bca09c060.js",
-      "static/chunks/6455-7d0dfd773df7fa13.js",
-      "static/chunks/8275-5be51a680ad164f3.js",
-      "static/chunks/435-a0b683066dad4c57.js",
-      "static/chunks/2395-7209041cb47b6c10.js",
-      "static/chunks/8408-666a4bcb3aaf22c5.js",
-      "static/chunks/816-6b174f1fa881a496.js",
-      "static/chunks/7355-f8e6d50290ed925f.js",
-      "static/chunks/509-dd3b35fd96e42e7d.js"
+      "static/chunks/b1644e8c-b2239fd16e798770.js",
+      "static/chunks/6093-16197d093fe42290.js",
+      "static/chunks/2905-a4a4a07e0a19fb68.js",
+      "static/chunks/4127-35d78e9d1074522e.js",
+      "static/chunks/7971-ee618eb700a45b61.js",
+      "static/chunks/3828-50135198591bcdf7.js",
+      "static/chunks/7520-2ff1b2e75cb76f80.js",
+      "static/chunks/8730-8558c8e2e5b22cc2.js",
+      "static/chunks/1610-0adb27ae1f4c28ba.js",
+      "static/chunks/7180-ce1a8a954b875471.js",
+      "static/chunks/2585-03a1402379901907.js",
+      "static/chunks/8986-775ebbede4f09e0f.js",
+      "static/chunks/2864-c259f3d84347059c.js",
+      "static/chunks/4708-ccd208dca4a71d36.js",
+      "static/chunks/566-619b7bf3be785648.js",
+      "static/chunks/1681-0c5c4de168f81041.js",
+      "static/chunks/6008-8b113a97e5caa1e3.js",
+      "static/chunks/9961-8791c5b346c3292d.js",
+      "static/chunks/515-bfc576c88a04a4e2.js"
     ]
   },
   "app\\(modules)\\setup\\components\\SetupStepBody.tsx -> ../../organization-profile/(pages)/departmentanddesignation": {
-    "id": 52729,
+    "id": 52931,
     "files": [
-      "static/chunks/5152-3d7e202eea8c9fc4.js",
-      "static/chunks/989-14915c4e409063e1.js",
-      "static/chunks/8034-6e6026f0f726f137.js",
-      "static/chunks/8698-b2494a462881c8e0.js",
-      "static/chunks/9043-416736d0c9e2cf3c.js",
-      "static/chunks/8275-5be51a680ad164f3.js",
-      "static/chunks/8408-666a4bcb3aaf22c5.js",
-      "static/chunks/1331-d952dab0c3bbe24a.js",
-      "static/chunks/2729-e97e9904a618b46c.js",
-      "static/chunks/2505.a30a2fbc699eb9a3.js"
+      "static/chunks/6093-16197d093fe42290.js",
+      "static/chunks/2905-a4a4a07e0a19fb68.js",
+      "static/chunks/4127-35d78e9d1074522e.js",
+      "static/chunks/7971-ee618eb700a45b61.js",
+      "static/chunks/8407-ee5a6631abd42aab.js",
+      "static/chunks/2864-c259f3d84347059c.js",
+      "static/chunks/1681-0c5c4de168f81041.js",
+      "static/chunks/3308-4f5ec5bcf5b218e8.js",
+      "static/chunks/2931-9b08aeb56d48858b.js",
+      "static/chunks/5656.b38c072f547bfb64.js"
     ]
   },
   "app\\(modules)\\setup\\components\\SetupStepBody.tsx -> ../../organization-profile/Branch/BranchTab": {
-    "id": 16189,
+    "id": 78821,
     "files": [
-      "static/chunks/2170a4aa-27d4d56d753c787f.js",
-      "static/chunks/5152-3d7e202eea8c9fc4.js",
-      "static/chunks/989-14915c4e409063e1.js",
-      "static/chunks/8034-6e6026f0f726f137.js",
-      "static/chunks/8698-b2494a462881c8e0.js",
-      "static/chunks/9855-ac4faaaafc613346.js",
-      "static/chunks/9613-f5d3231e145c0899.js",
-      "static/chunks/8275-5be51a680ad164f3.js",
-      "static/chunks/435-a0b683066dad4c57.js",
-      "static/chunks/2395-7209041cb47b6c10.js",
-      "static/chunks/8408-666a4bcb3aaf22c5.js",
-      "static/chunks/3178-14906c7c65022786.js",
-      "static/chunks/8345-20907c4e7eeb80bf.js",
-      "static/chunks/3795-e856c696c75ae756.js",
-      "static/chunks/6189-d27988b8205fd365.js",
-      "static/chunks/3552.2330d815254d6a14.js"
+      "static/chunks/2170a4aa-ec77d2b4930606fb.js",
+      "static/chunks/6093-16197d093fe42290.js",
+      "static/chunks/2905-a4a4a07e0a19fb68.js",
+      "static/chunks/4127-35d78e9d1074522e.js",
+      "static/chunks/7971-ee618eb700a45b61.js",
+      "static/chunks/3828-50135198591bcdf7.js",
+      "static/chunks/7520-2ff1b2e75cb76f80.js",
+      "static/chunks/2864-c259f3d84347059c.js",
+      "static/chunks/4708-ccd208dca4a71d36.js",
+      "static/chunks/566-619b7bf3be785648.js",
+      "static/chunks/1681-0c5c4de168f81041.js",
+      "static/chunks/1407-e869a93541c4d2c7.js",
+      "static/chunks/8237-d6811e8f75c4c396.js",
+      "static/chunks/8821-43b7990099f83ca0.js",
+      "static/chunks/6708.c189e446b9de563b.js"
     ]
   },
   "app\\(modules)\\setup\\components\\SetupStepBody.tsx -> ../../organization-profile/OrganizationProfileView": {
-    "id": 73636,
+    "id": 84098,
     "files": [
-      "static/chunks/2170a4aa-27d4d56d753c787f.js",
-      "static/chunks/5152-3d7e202eea8c9fc4.js",
-      "static/chunks/989-14915c4e409063e1.js",
-      "static/chunks/8034-6e6026f0f726f137.js",
-      "static/chunks/8698-b2494a462881c8e0.js",
-      "static/chunks/9855-ac4faaaafc613346.js",
-      "static/chunks/9613-f5d3231e145c0899.js",
-      "static/chunks/1878-7ddfc4e49f5c2db9.js",
-      "static/chunks/9043-416736d0c9e2cf3c.js",
-      "static/chunks/8559-9a63f6733eb2e083.js",
-      "static/chunks/8275-5be51a680ad164f3.js",
-      "static/chunks/435-a0b683066dad4c57.js",
-      "static/chunks/2395-7209041cb47b6c10.js",
-      "static/chunks/8408-666a4bcb3aaf22c5.js",
-      "static/chunks/3178-14906c7c65022786.js",
-      "static/chunks/8345-20907c4e7eeb80bf.js",
-      "static/chunks/4866-cb237ce99f79d8fd.js",
-      "static/chunks/3795-e856c696c75ae756.js",
-      "static/chunks/1331-d952dab0c3bbe24a.js",
-      "static/chunks/6189-d27988b8205fd365.js",
-      "static/chunks/2729-e97e9904a618b46c.js",
-      "static/chunks/3636-35fee61ec44bd251.js"
+      "static/chunks/2170a4aa-ec77d2b4930606fb.js",
+      "static/chunks/6093-16197d093fe42290.js",
+      "static/chunks/2905-a4a4a07e0a19fb68.js",
+      "static/chunks/4127-35d78e9d1074522e.js",
+      "static/chunks/7971-ee618eb700a45b61.js",
+      "static/chunks/3828-50135198591bcdf7.js",
+      "static/chunks/7520-2ff1b2e75cb76f80.js",
+      "static/chunks/1610-0adb27ae1f4c28ba.js",
+      "static/chunks/8407-ee5a6631abd42aab.js",
+      "static/chunks/3153-f98e7e2f94219eaf.js",
+      "static/chunks/2864-c259f3d84347059c.js",
+      "static/chunks/4708-ccd208dca4a71d36.js",
+      "static/chunks/566-619b7bf3be785648.js",
+      "static/chunks/1681-0c5c4de168f81041.js",
+      "static/chunks/1407-e869a93541c4d2c7.js",
+      "static/chunks/8237-d6811e8f75c4c396.js",
+      "static/chunks/6331-c20f07852c2d1979.js",
+      "static/chunks/3308-4f5ec5bcf5b218e8.js",
+      "static/chunks/8821-43b7990099f83ca0.js",
+      "static/chunks/2931-9b08aeb56d48858b.js",
+      "static/chunks/4098-6e40e0f383ebe35b.js"
     ]
   },
   "app\\(modules)\\setup\\components\\SetupStepBody.tsx -> ../../organization-profile/OtherSettings/OtherSettings": {
-    "id": 88372,
+    "id": 18912,
     "files": [
-      "static/chunks/5991.447b3d52e47ddac7.js"
+      "static/chunks/8912.7d081d6f5e9f0785.js"
     ]
   },
   "app\\(modules)\\setup\\components\\SetupStepBody.tsx -> ../../project/page": {
-    "id": 74189,
+    "id": 42598,
     "files": [
-      "static/chunks/5152-3d7e202eea8c9fc4.js",
-      "static/chunks/989-14915c4e409063e1.js",
-      "static/chunks/8034-6e6026f0f726f137.js",
-      "static/chunks/8698-b2494a462881c8e0.js",
-      "static/chunks/9855-ac4faaaafc613346.js",
-      "static/chunks/3317-c822d3449bede107.js",
-      "static/chunks/8275-5be51a680ad164f3.js",
-      "static/chunks/435-a0b683066dad4c57.js",
-      "static/chunks/2395-7209041cb47b6c10.js",
-      "static/chunks/8408-666a4bcb3aaf22c5.js",
-      "static/chunks/6570-02fbe65b0aaff632.js"
+      "static/chunks/6093-16197d093fe42290.js",
+      "static/chunks/2905-a4a4a07e0a19fb68.js",
+      "static/chunks/4127-35d78e9d1074522e.js",
+      "static/chunks/7971-ee618eb700a45b61.js",
+      "static/chunks/3828-50135198591bcdf7.js",
+      "static/chunks/8539-c511c60ec467ce9c.js",
+      "static/chunks/2864-c259f3d84347059c.js",
+      "static/chunks/4708-ccd208dca4a71d36.js",
+      "static/chunks/566-619b7bf3be785648.js",
+      "static/chunks/1681-0c5c4de168f81041.js",
+      "static/chunks/2598-b1ceddba2910024d.js"
     ]
   },
   "app\\(modules)\\setup\\components\\SetupStepBody.tsx -> ../../roles-permissions/(pages)/role-view/page": {
-    "id": 72449,
+    "id": 68266,
     "files": [
-      "static/chunks/1913-ab0280be17f32f5c.js",
-      "static/chunks/8408-666a4bcb3aaf22c5.js",
-      "static/chunks/2449-a3ef4774cda4a529.js"
+      "static/chunks/147-67fb0fd33517388c.js",
+      "static/chunks/1681-0c5c4de168f81041.js",
+      "static/chunks/8266-7c10d56853c5a1f4.js"
     ]
   },
   "app\\(modules)\\setup\\components\\SetupStepBody.tsx -> ../../users/page": {
-    "id": 92571,
+    "id": 23485,
     "files": [
-      "static/chunks/2170a4aa-27d4d56d753c787f.js",
-      "static/chunks/5152-3d7e202eea8c9fc4.js",
-      "static/chunks/989-14915c4e409063e1.js",
-      "static/chunks/8034-6e6026f0f726f137.js",
-      "static/chunks/8698-b2494a462881c8e0.js",
-      "static/chunks/9855-ac4faaaafc613346.js",
-      "static/chunks/9613-f5d3231e145c0899.js",
-      "static/chunks/1264-f0bd60b14b96752f.js",
-      "static/chunks/3184-a070b461576ef27d.js",
-      "static/chunks/7402-f0ba2f4969f42026.js",
-      "static/chunks/8275-5be51a680ad164f3.js",
-      "static/chunks/435-a0b683066dad4c57.js",
-      "static/chunks/2395-7209041cb47b6c10.js",
-      "static/chunks/8408-666a4bcb3aaf22c5.js",
-      "static/chunks/3178-14906c7c65022786.js",
-      "static/chunks/8345-20907c4e7eeb80bf.js",
-      "static/chunks/4583-ad22a217500dcbe2.js",
-      "static/chunks/4783-ef3087ac13c333c7.js",
-      "static/chunks/3795-e856c696c75ae756.js",
-      "static/chunks/1331-d952dab0c3bbe24a.js",
-      "static/chunks/2571-84ede94bdbfd65c4.js"
+      "static/chunks/2170a4aa-ec77d2b4930606fb.js",
+      "static/chunks/6093-16197d093fe42290.js",
+      "static/chunks/2905-a4a4a07e0a19fb68.js",
+      "static/chunks/4127-35d78e9d1074522e.js",
+      "static/chunks/7971-ee618eb700a45b61.js",
+      "static/chunks/3828-50135198591bcdf7.js",
+      "static/chunks/7520-2ff1b2e75cb76f80.js",
+      "static/chunks/8730-8558c8e2e5b22cc2.js",
+      "static/chunks/9300-f766b9ddddbbe62d.js",
+      "static/chunks/548-f8fd10cf5d29a380.js",
+      "static/chunks/2864-c259f3d84347059c.js",
+      "static/chunks/4708-ccd208dca4a71d36.js",
+      "static/chunks/566-619b7bf3be785648.js",
+      "static/chunks/1681-0c5c4de168f81041.js",
+      "static/chunks/1407-e869a93541c4d2c7.js",
+      "static/chunks/8237-d6811e8f75c4c396.js",
+      "static/chunks/1579-be6db1516dcca006.js",
+      "static/chunks/9656-813068e08506ccc2.js",
+      "static/chunks/3308-4f5ec5bcf5b218e8.js",
+      "static/chunks/3485-02fea69a49c09f02.js"
     ]
   },
   "app\\(modules)\\setup\\components\\SetupStepBody.tsx -> ../../vendor/page": {
-    "id": 23330,
+    "id": 64831,
     "files": [
-      "static/chunks/2170a4aa-27d4d56d753c787f.js",
-      "static/chunks/5152-3d7e202eea8c9fc4.js",
-      "static/chunks/989-14915c4e409063e1.js",
-      "static/chunks/8034-6e6026f0f726f137.js",
-      "static/chunks/8698-b2494a462881c8e0.js",
-      "static/chunks/9855-ac4faaaafc613346.js",
-      "static/chunks/9682-cfe878f357bebf41.js",
-      "static/chunks/8275-5be51a680ad164f3.js",
-      "static/chunks/435-a0b683066dad4c57.js",
-      "static/chunks/2395-7209041cb47b6c10.js",
-      "static/chunks/8408-666a4bcb3aaf22c5.js",
-      "static/chunks/8345-20907c4e7eeb80bf.js",
-      "static/chunks/1336-00e3e9079c963153.js",
-      "static/chunks/4583-ad22a217500dcbe2.js",
-      "static/chunks/7166-cb31809282a8d793.js",
-      "static/chunks/7971-dae6c06451c1ebd2.js"
+      "static/chunks/2170a4aa-ec77d2b4930606fb.js",
+      "static/chunks/6093-16197d093fe42290.js",
+      "static/chunks/2905-a4a4a07e0a19fb68.js",
+      "static/chunks/4127-35d78e9d1074522e.js",
+      "static/chunks/7971-ee618eb700a45b61.js",
+      "static/chunks/3828-50135198591bcdf7.js",
+      "static/chunks/5572-3524bae68ce8365c.js",
+      "static/chunks/2864-c259f3d84347059c.js",
+      "static/chunks/4708-ccd208dca4a71d36.js",
+      "static/chunks/566-619b7bf3be785648.js",
+      "static/chunks/1681-0c5c4de168f81041.js",
+      "static/chunks/8237-d6811e8f75c4c396.js",
+      "static/chunks/1659-5df6bd495d211dce.js",
+      "static/chunks/1579-be6db1516dcca006.js",
+      "static/chunks/7283-57d9db699ef81263.js",
+      "static/chunks/1916-1c0f6a875527597c.js"
     ]
   },
   "lib\\sessionSync.ts -> @/app/(auth)/api/session": {
-    "id": 70960,
+    "id": 9653,
     "files": []
   }
 }

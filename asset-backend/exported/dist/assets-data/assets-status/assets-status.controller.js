@@ -23,6 +23,8 @@ const api_key_guard_1 = require("../../auth/api-key.guard");
 const jwt_auth_guard_1 = require("../../auth/jwt-auth.guard");
 const delete_assets_status_dto_1 = require("./dto/delete-assets-status.dto");
 const permission_guard_1 = require("../../auth/permission.guard");
+const require_permission_decorator_1 = require("../../auth/require-permission.decorator");
+const safe_error_message_1 = require("../../common/errors/safe-error-message");
 let AssetStatusController = class AssetStatusController {
     constructor(assetStatusService) {
         this.assetStatusService = assetStatusService;
@@ -56,7 +58,7 @@ let AssetStatusController = class AssetStatusController {
             return {
                 success: false,
                 message: 'An error occurred while fetching statuses',
-                error: error.message,
+                error: (0, safe_error_message_1.safeErrorMessage)(error),
             };
         }
     }
@@ -85,7 +87,7 @@ let AssetStatusController = class AssetStatusController {
         catch (error) {
             return res.status(error.status || common_1.HttpStatus.INTERNAL_SERVER_ERROR).json({
                 status: error.status || common_1.HttpStatus.INTERNAL_SERVER_ERROR,
-                message: error.message,
+                message: (0, safe_error_message_1.safeErrorMessage)(error),
             });
         }
     }
@@ -133,6 +135,7 @@ let AssetStatusController = class AssetStatusController {
 exports.AssetStatusController = AssetStatusController;
 __decorate([
     (0, common_1.Post)('addAssetStatus'),
+    (0, require_permission_decorator_1.RequirePermission)('Asset Setup', 'EDIT', 'Asset Status'),
     (0, common_1.UseGuards)(api_key_guard_1.ApiKeyGuard, jwt_auth_guard_1.JwtAuthGuard),
     __param(0, (0, common_1.Body)()),
     __param(1, (0, common_1.Req)()),
@@ -142,6 +145,7 @@ __decorate([
 ], AssetStatusController.prototype, "createNewAssetStatus", null);
 __decorate([
     (0, common_1.Post)('addAssetStatusBulk'),
+    (0, require_permission_decorator_1.RequirePermission)('Asset Setup', 'EDIT', 'Asset Status'),
     (0, common_1.UseGuards)(api_key_guard_1.ApiKeyGuard, jwt_auth_guard_1.JwtAuthGuard),
     __param(0, (0, common_1.Body)()),
     __metadata("design:type", Function),
@@ -174,6 +178,7 @@ __decorate([
 ], AssetStatusController.prototype, "fetchSingleAssetStatusData", null);
 __decorate([
     (0, common_1.Post)('update-asset-status'),
+    (0, require_permission_decorator_1.RequirePermission)('Asset Setup', 'EDIT', 'Asset Status'),
     (0, common_1.UseGuards)(api_key_guard_1.ApiKeyGuard, jwt_auth_guard_1.JwtAuthGuard),
     __param(0, (0, common_1.Body)()),
     __param(1, (0, common_1.Req)()),
@@ -184,6 +189,7 @@ __decorate([
 ], AssetStatusController.prototype, "updateStatusData", null);
 __decorate([
     (0, common_1.Post)('deleteStatus'),
+    (0, require_permission_decorator_1.RequirePermission)('Asset Setup', 'DELETE', 'Asset Status'),
     (0, common_1.UseGuards)(api_key_guard_1.ApiKeyGuard, jwt_auth_guard_1.JwtAuthGuard),
     __param(0, (0, common_1.Body)()),
     __param(1, (0, common_1.Res)()),
@@ -193,6 +199,7 @@ __decorate([
 ], AssetStatusController.prototype, "deleteStatusData", null);
 __decorate([
     (0, common_1.Post)('disableStatus'),
+    (0, require_permission_decorator_1.RequirePermission)('Asset Setup', 'TOGGLE', 'Asset Status'),
     (0, common_1.UseGuards)(api_key_guard_1.ApiKeyGuard, jwt_auth_guard_1.JwtAuthGuard),
     __param(0, (0, common_1.Body)()),
     __param(1, (0, common_1.Res)()),
@@ -202,6 +209,7 @@ __decorate([
 ], AssetStatusController.prototype, "disableStatusData", null);
 __decorate([
     (0, common_1.Post)('enableStatus'),
+    (0, require_permission_decorator_1.RequirePermission)('Asset Setup', 'TOGGLE', 'Asset Status'),
     (0, common_1.UseGuards)(api_key_guard_1.ApiKeyGuard, jwt_auth_guard_1.JwtAuthGuard),
     __param(0, (0, common_1.Body)()),
     __param(1, (0, common_1.Res)()),

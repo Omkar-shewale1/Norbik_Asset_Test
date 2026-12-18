@@ -39,7 +39,7 @@ export declare class LocationTransferService {
     private refreshStockSummaryFromContext;
     getUserByPublicID(public_user_id: number): Promise<number>;
     private generateLocationTransferTicket;
-    addSourceLocationForBlockedAssets(sourceLocationId: any, asset_stocks_unique_ids: any[], schema?: string): Promise<{
+    addSourceLocationForBlockedAssets(sourceLocationId: any, asset_stocks_unique_ids: any[], schema?: string, branchIds?: number[]): Promise<{
         success: boolean;
         message: string;
         updated?: undefined;
@@ -90,8 +90,8 @@ export declare class LocationTransferService {
         eligibleCount?: undefined;
         blockedCount?: undefined;
     }>;
-    getAllLocationTransferAssetsList(dto: ListViewDto): Promise<any>;
-    completeAllAssetsLocationTransfers(userId: any, schema: any, dtos: any[]): Promise<{
+    getAllLocationTransferAssetsList(dto: ListViewDto, branchIds?: number[]): Promise<any>;
+    completeAllAssetsLocationTransfers(userId: any, schema: any, dtos: any[], branchIds?: number[]): Promise<{
         success: boolean;
         message: string;
         count: number;
@@ -99,7 +99,7 @@ export declare class LocationTransferService {
         success: boolean;
         message: string;
     }>;
-    getMultipleLocationTransfers(transferIds: number[]): Promise<{
+    getMultipleLocationTransfers(transferIds: number[], branchIds?: number[]): Promise<{
         success: boolean;
         message: string;
         data?: undefined;
@@ -108,7 +108,7 @@ export declare class LocationTransferService {
         message: string;
         data: any[];
     }>;
-    getLocationTransferDetail(transferId: number): Promise<{
+    getLocationTransferDetail(transferId: number, branchIds?: number[]): Promise<{
         success: boolean;
         message: string;
         data?: undefined;
@@ -136,6 +136,6 @@ export declare class LocationTransferService {
         };
         message?: undefined;
     }>;
-    exportLocationTransfersToExcel(dto: any): Promise<Buffer>;
-    getTransferImpactPreview(schema: string, hostSerialId: number, toLocationId: number): Promise<any>;
+    exportLocationTransfersToExcel(dto: any, branchIds?: number[]): Promise<Buffer>;
+    getTransferImpactPreview(schema: string, hostSerialId: number, toLocationId: number, branchIds?: number[]): Promise<any>;
 }

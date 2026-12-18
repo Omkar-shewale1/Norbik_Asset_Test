@@ -36,7 +36,7 @@ export declare class PolicyBuilderService {
     } | {
         success: boolean;
         message: string;
-        error: any;
+        error: string;
         role_ids?: undefined;
     }>;
 }

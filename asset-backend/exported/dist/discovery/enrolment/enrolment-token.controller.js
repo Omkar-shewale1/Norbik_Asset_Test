@@ -22,6 +22,7 @@ const audit_service_1 = require("../audit/audit.service");
 const discovery_permission_guard_1 = require("../rbac/discovery-permission.guard");
 const discovery_permissions_1 = require("../rbac/discovery-permissions");
 const enrolment_token_service_1 = require("./enrolment-token.service");
+const safe_error_message_1 = require("../../common/errors/safe-error-message");
 let EnrolmentTokenController = class EnrolmentTokenController {
     constructor(tokens, audit, requestContext) {
         this.tokens = tokens;
@@ -41,7 +42,7 @@ let EnrolmentTokenController = class EnrolmentTokenController {
             return { status: true, schema, tokens: await this.tokens.list(schema) };
         }
         catch (error) {
-            return { status: false, message: error?.message ?? String(error), tokens: [] };
+            return { status: false, message: (0, safe_error_message_1.safeErrorMessage)(error), tokens: [] };
         }
     }
     async issue(body, req) {

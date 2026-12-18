@@ -2,9 +2,11 @@ import { CategoryTracingReportDto } from './dto/category-tracing.dto';
 import { SerialReportDto } from './dto/serial-report.dto';
 import { DepreciationReportDto, VendorReportDto, WarrantyReportDto, TransferReportDto, MaintenanceReportDto, ScrapReportDto } from './dto/detail-report.dto';
 import { ReportsService } from './reports.service';
+import { PolicyBuilderService } from 'src/organizational-profile/policy-builder.service';
 export declare class ReportsController {
     private readonly reportsService;
-    constructor(reportsService: ReportsService);
+    private readonly policyBuilder;
+    constructor(reportsService: ReportsService, policyBuilder: PolicyBuilderService);
     getCategoryTracingReport(dto: CategoryTracingReportDto, req: any): Promise<{
         status: boolean;
         groupBy: import("./dto/category-tracing.dto").CategoryTracingGroupBy;
@@ -18,7 +20,7 @@ export declare class ReportsController {
     } | {
         status: boolean;
         message: string;
-        error: any;
+        error: string;
         rows: any[];
         totals: {
             total_assets: number;
@@ -39,7 +41,7 @@ export declare class ReportsController {
         limit: any;
     } | {
         status: boolean;
-        reportType: "status" | "working_condition" | "ownership" | "purchase_month" | "asset_register";
+        reportType: "status" | "ownership" | "working_condition" | "purchase_month" | "asset_register";
         rows: any;
         totals: any;
         count: any;
@@ -49,7 +51,7 @@ export declare class ReportsController {
     } | {
         status: boolean;
         message: string;
-        error: any;
+        error: string;
         rows: any[];
         totals: {};
     }>;
@@ -64,7 +66,7 @@ export declare class ReportsController {
     } | {
         status: boolean;
         message: string;
-        error: any;
+        error: string;
         rows: any[];
         totals: {};
     }>;
@@ -80,7 +82,7 @@ export declare class ReportsController {
     } | {
         status: boolean;
         message: string;
-        error: any;
+        error: string;
         rows: any[];
         totals: {};
     }>;
@@ -95,7 +97,7 @@ export declare class ReportsController {
     } | {
         status: boolean;
         message: string;
-        error: any;
+        error: string;
         rows: any[];
         totals: {};
     }>;
@@ -110,7 +112,7 @@ export declare class ReportsController {
     } | {
         status: boolean;
         message: string;
-        error: any;
+        error: string;
         rows: any[];
         totals: {
             total_transfers: number;
@@ -130,7 +132,7 @@ export declare class ReportsController {
     } | {
         status: boolean;
         message: string;
-        error: any;
+        error: string;
         rows: any[];
         totals: {};
     }>;
@@ -145,7 +147,7 @@ export declare class ReportsController {
     } | {
         status: boolean;
         message: string;
-        error: any;
+        error: string;
         rows: any[];
         totals: {};
     }>;

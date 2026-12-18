@@ -12,6 +12,7 @@ Object.defineProperty(exports, "__esModule", { value: true });
 exports.SerialReportDto = void 0;
 const swagger_1 = require("@nestjs/swagger");
 const class_validator_1 = require("class-validator");
+const class_transformer_1 = require("class-transformer");
 const category_tracing_dto_1 = require("./category-tracing.dto");
 class SerialReportDto {
 }
@@ -34,12 +35,15 @@ __decorate([
         'purchase_month',
         'asset_register',
         'item_ownership_matrix',
-    ]),
+    ], { message: 'Unknown reportType: $value' }),
     __metadata("design:type", String)
 ], SerialReportDto.prototype, "reportType", void 0);
 __decorate([
     (0, swagger_1.ApiPropertyOptional)({ type: category_tracing_dto_1.CategoryTracingFiltersDto }),
     (0, class_validator_1.IsOptional)(),
+    (0, class_validator_1.IsObject)(),
+    (0, class_validator_1.ValidateNested)(),
+    (0, class_transformer_1.Type)(() => category_tracing_dto_1.CategoryTracingFiltersDto),
     __metadata("design:type", category_tracing_dto_1.CategoryTracingFiltersDto)
 ], SerialReportDto.prototype, "filters", void 0);
 __decorate([

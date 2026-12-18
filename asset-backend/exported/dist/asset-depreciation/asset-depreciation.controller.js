@@ -20,6 +20,7 @@ const list_view_dto_1 = require("../common/listviewDTO/list-view.dto");
 const api_key_guard_1 = require("../auth/api-key.guard");
 const jwt_auth_guard_1 = require("../auth/jwt-auth.guard");
 const crypto_utils_1 = require("../common/encryption_decryption/crypto-utils");
+const safe_error_message_1 = require("../common/errors/safe-error-message");
 let AssetDepreciationController = class AssetDepreciationController {
     constructor(service) {
         this.service = service;
@@ -57,12 +58,17 @@ let AssetDepreciationController = class AssetDepreciationController {
             return {
                 success: false,
                 message: 'An error occurred while fetching depreciation serials',
-                error: error.message,
+                error: (0, safe_error_message_1.safeErrorMessage)(error),
             };
         }
     }
-    async getSerialById(body) {
-        return this.service.getSerialById(body.asset_stocks_unique_id);
+    async getSerialById(body, req) {
+        const decrypted_system_user_id = (0, crypto_utils_1.decrypt)(req.cookies.system_user_id.toString());
+        const schemaName = (0, crypto_utils_1.decrypt)(req.cookies['x-organization-schema'].toString());
+        const schema = `org_${schemaName}`;
+        const userId = await this.service.getUserByPublicID(Number(decrypted_system_user_id));
+        const branchIds = JSON.parse(req.cookies?.branch_access || '[]').map(Number);
+        return this.service.getSerialById(body.asset_stocks_unique_id, branchIds, userId, schema);
     }
     async getBlockAssets(dto, req) {
         const system_user_id = req.cookies.system_user_id;
@@ -142,9 +148,11 @@ __decorate([
 ], AssetDepreciationController.prototype, "getAllSerials", null);
 __decorate([
     (0, common_1.Post)('single-depreciation'),
+    (0, common_1.UseGuards)(api_key_guard_1.ApiKeyGuard, jwt_auth_guard_1.JwtAuthGuard),
     __param(0, (0, common_1.Body)()),
+    __param(1, (0, common_1.Req)()),
     __metadata("design:type", Function),
-    __metadata("design:paramtypes", [depreciation_serial_dto_1.GetSerialDto]),
+    __metadata("design:paramtypes", [depreciation_serial_dto_1.GetSerialDto, Object]),
     __metadata("design:returntype", Promise)
 ], AssetDepreciationController.prototype, "getSerialById", null);
 __decorate([

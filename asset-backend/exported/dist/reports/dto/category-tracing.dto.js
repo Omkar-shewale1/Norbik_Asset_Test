@@ -12,6 +12,8 @@ Object.defineProperty(exports, "__esModule", { value: true });
 exports.CategoryTracingReportDto = exports.CategoryTracingFiltersDto = void 0;
 const swagger_1 = require("@nestjs/swagger");
 const class_validator_1 = require("class-validator");
+const class_transformer_1 = require("class-transformer");
+const report_validation_1 = require("../report-validation");
 class CategoryTracingFiltersDto {
 }
 exports.CategoryTracingFiltersDto = CategoryTracingFiltersDto;
@@ -79,14 +81,12 @@ __decorate([
 ], CategoryTracingFiltersDto.prototype, "working_status_ids", void 0);
 __decorate([
     (0, swagger_1.ApiPropertyOptional)({ description: 'Purchase date from (YYYY-MM-DD)' }),
-    (0, class_validator_1.IsOptional)(),
-    (0, class_validator_1.IsString)(),
+    (0, report_validation_1.IsOptionalDateOnly)(),
     __metadata("design:type", String)
 ], CategoryTracingFiltersDto.prototype, "purchase_date_from", void 0);
 __decorate([
     (0, swagger_1.ApiPropertyOptional)({ description: 'Purchase date to (YYYY-MM-DD)' }),
-    (0, class_validator_1.IsOptional)(),
-    (0, class_validator_1.IsString)(),
+    (0, report_validation_1.IsOptionalDateOnly)(),
     __metadata("design:type", String)
 ], CategoryTracingFiltersDto.prototype, "purchase_date_to", void 0);
 class CategoryTracingReportDto {
@@ -96,7 +96,7 @@ __decorate([
     (0, swagger_1.ApiProperty)({
         enum: ['department', 'branch', 'item'],
     }),
-    (0, class_validator_1.IsIn)(['department', 'branch', 'item']),
+    (0, class_validator_1.IsIn)(['department', 'branch', 'item'], { message: 'Unknown groupBy: $value' }),
     __metadata("design:type", String)
 ], CategoryTracingReportDto.prototype, "groupBy", void 0);
 __decorate([
@@ -107,6 +107,9 @@ __decorate([
 __decorate([
     (0, swagger_1.ApiPropertyOptional)({ type: CategoryTracingFiltersDto }),
     (0, class_validator_1.IsOptional)(),
+    (0, class_validator_1.IsObject)(),
+    (0, class_validator_1.ValidateNested)(),
+    (0, class_transformer_1.Type)(() => CategoryTracingFiltersDto),
     __metadata("design:type", CategoryTracingFiltersDto)
 ], CategoryTracingReportDto.prototype, "filters", void 0);
 __decorate([

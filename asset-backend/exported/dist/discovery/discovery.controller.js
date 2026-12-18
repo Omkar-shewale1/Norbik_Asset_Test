@@ -26,6 +26,7 @@ const agent_repository_1 = require("./store/agent.repository");
 const device_repository_1 = require("./store/device.repository");
 const discovery_permission_guard_1 = require("./rbac/discovery-permission.guard");
 const discovery_permissions_1 = require("./rbac/discovery-permissions");
+const safe_error_message_1 = require("../common/errors/safe-error-message");
 function csvEscape(v) {
     const s = v === null || v === undefined ? '' : String(v);
     if (/[",\r\n]/.test(s))
@@ -66,9 +67,9 @@ let DiscoveryController = class DiscoveryController {
             return {
                 status: false,
                 message: error instanceof common_1.BadRequestException
-                    ? error.message
+                    ? (0, safe_error_message_1.safeErrorMessage)(error)
                     : 'Failed to list devices',
-                error: error?.message ?? String(error),
+                error: (0, safe_error_message_1.safeErrorMessage)(error),
                 devices: [],
             };
         }
@@ -87,7 +88,7 @@ let DiscoveryController = class DiscoveryController {
             return {
                 status: false,
                 message: 'Failed to fetch device',
-                error: error?.message ?? String(error),
+                error: (0, safe_error_message_1.safeErrorMessage)(error),
             };
         }
     }
@@ -102,7 +103,7 @@ let DiscoveryController = class DiscoveryController {
             return {
                 status: false,
                 message: 'Failed to fetch summary',
-                error: error?.message ?? String(error),
+                error: (0, safe_error_message_1.safeErrorMessage)(error),
             };
         }
     }
@@ -117,7 +118,7 @@ let DiscoveryController = class DiscoveryController {
             return {
                 status: false,
                 message: 'Failed to fetch status',
-                error: error?.message ?? String(error),
+                error: (0, safe_error_message_1.safeErrorMessage)(error),
             };
         }
     }
@@ -131,7 +132,7 @@ let DiscoveryController = class DiscoveryController {
             return {
                 status: false,
                 message: 'Failed to trigger scan',
-                error: error?.message ?? String(error),
+                error: (0, safe_error_message_1.safeErrorMessage)(error),
             };
         }
     }
@@ -146,7 +147,7 @@ let DiscoveryController = class DiscoveryController {
             return {
                 status: false,
                 message: 'Failed to reclassify devices',
-                error: error?.message ?? String(error),
+                error: (0, safe_error_message_1.safeErrorMessage)(error),
             };
         }
     }
@@ -168,8 +169,8 @@ let DiscoveryController = class DiscoveryController {
             console.error('Discovery setDeviceType error:', error);
             return {
                 status: false,
-                message: error instanceof common_1.BadRequestException ? error.message : 'Failed to set device type',
-                error: error?.message ?? String(error),
+                message: error instanceof common_1.BadRequestException ? (0, safe_error_message_1.safeErrorMessage)(error) : 'Failed to set device type',
+                error: (0, safe_error_message_1.safeErrorMessage)(error),
             };
         }
     }
@@ -210,9 +211,9 @@ let DiscoveryController = class DiscoveryController {
             return {
                 status: false,
                 message: error instanceof common_1.BadRequestException
-                    ? error.message
+                    ? (0, safe_error_message_1.safeErrorMessage)(error)
                     : 'Failed to update device exclusion',
-                error: error?.message ?? String(error),
+                error: (0, safe_error_message_1.safeErrorMessage)(error),
             };
         }
     }
@@ -263,7 +264,7 @@ let DiscoveryController = class DiscoveryController {
             res.status(500).json({
                 status: false,
                 message: 'Failed to export devices',
-                error: error?.message ?? String(error),
+                error: (0, safe_error_message_1.safeErrorMessage)(error),
             });
         }
     }
@@ -302,7 +303,7 @@ let DiscoveryController = class DiscoveryController {
             res.status(500).json({
                 status: false,
                 message: 'Failed to export software',
-                error: error?.message ?? String(error),
+                error: (0, safe_error_message_1.safeErrorMessage)(error),
             });
         }
     }
@@ -317,7 +318,7 @@ let DiscoveryController = class DiscoveryController {
             return {
                 status: false,
                 message: 'Failed to list agents',
-                error: error?.message ?? String(error),
+                error: (0, safe_error_message_1.safeErrorMessage)(error),
                 agents: [],
             };
         }
@@ -336,8 +337,8 @@ let DiscoveryController = class DiscoveryController {
             console.error('Discovery createAgentJob error:', error);
             return {
                 status: false,
-                message: error instanceof common_1.BadRequestException ? error.message : 'Failed to create agent job',
-                error: error?.message ?? String(error),
+                message: error instanceof common_1.BadRequestException ? (0, safe_error_message_1.safeErrorMessage)(error) : 'Failed to create agent job',
+                error: (0, safe_error_message_1.safeErrorMessage)(error),
             };
         }
     }
@@ -352,7 +353,7 @@ let DiscoveryController = class DiscoveryController {
             return {
                 status: false,
                 message: 'Failed to list agent jobs',
-                error: error?.message ?? String(error),
+                error: (0, safe_error_message_1.safeErrorMessage)(error),
                 jobs: [],
             };
         }
@@ -371,7 +372,7 @@ let DiscoveryController = class DiscoveryController {
             return {
                 status: false,
                 message: 'Failed to revoke agent',
-                error: error?.message ?? String(error),
+                error: (0, safe_error_message_1.safeErrorMessage)(error),
             };
         }
     }
@@ -386,7 +387,7 @@ let DiscoveryController = class DiscoveryController {
             return {
                 status: false,
                 message: 'Failed to fetch config',
-                error: error?.message ?? String(error),
+                error: (0, safe_error_message_1.safeErrorMessage)(error),
             };
         }
     }
@@ -401,7 +402,7 @@ let DiscoveryController = class DiscoveryController {
             return {
                 status: false,
                 message: 'Failed to update config',
-                error: error?.message ?? String(error),
+                error: (0, safe_error_message_1.safeErrorMessage)(error),
             };
         }
     }

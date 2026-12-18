@@ -39,7 +39,7 @@ export declare class AssetOwnershipStatusController {
     } | {
         success: boolean;
         message: string;
-        error: any;
+        error: string;
     }>;
     getAssetOwnershipStatusDropdown(body: {
         search?: string;

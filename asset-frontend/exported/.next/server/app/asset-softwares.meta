@@ -3,5 +3,13 @@
     "x-nextjs-stale-time": "300",
     "x-nextjs-prerender": "1",
     "x-next-cache-tags": "_N_T_/layout,_N_T_/(modules)/layout,_N_T_/(modules)/asset-softwares/layout,_N_T_/(modules)/asset-softwares/page,_N_T_/asset-softwares"
+  },
+  "routeCache": {
+    "key": "/route-cache/APP_PAGE/2caed6fcf51989c9536e83f588e0469f3334754b965492dbc5f50de7482ee548/$/asset-softwares",
+    "owner": {
+      "kind": "APP_PAGE",
+      "sourceRoute": "/(modules)/asset-softwares/page"
+    },
+    "isFallback": false
   }
 }

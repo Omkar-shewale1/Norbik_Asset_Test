@@ -16,12 +16,14 @@ exports.AssetCostCenterController = void 0;
 const common_1 = require("@nestjs/common");
 const api_key_guard_1 = require("../../auth/api-key.guard");
 const jwt_auth_guard_1 = require("../../auth/jwt-auth.guard");
+const require_permission_decorator_1 = require("../../auth/require-permission.decorator");
 const crypto_utils_1 = require("../../common/encryption_decryption/crypto-utils");
 const asset_cost_center_service_1 = require("./asset-cost-center.service");
 const create_cost_center_dto_1 = require("./dto/create-cost-center.dto");
 const update_cost_center_dto_1 = require("./dto/update-cost-center.dto");
 const list_view_dto_1 = require("../../common/listviewDTO/list-view.dto");
 const tendant_and_schema_helper_1 = require("../../common/utils/tendant_and_schema.helper");
+const safe_error_message_1 = require("../../common/errors/safe-error-message");
 let AssetCostCenterController = class AssetCostCenterController {
     constructor(assetCostCenterService) {
         this.assetCostCenterService = assetCostCenterService;
@@ -40,7 +42,7 @@ let AssetCostCenterController = class AssetCostCenterController {
             return {
                 success: false,
                 message: 'An error occurred while fetching cost centers',
-                error: error.message,
+                error: (0, safe_error_message_1.safeErrorMessage)(error),
             };
         }
     }
@@ -57,7 +59,7 @@ let AssetCostCenterController = class AssetCostCenterController {
             return {
                 success: false,
                 message: 'An error occurred while fetching cost center dropdown',
-                error: error.message,
+                error: (0, safe_error_message_1.safeErrorMessage)(error),
             };
         }
     }
@@ -83,7 +85,7 @@ let AssetCostCenterController = class AssetCostCenterController {
         catch (error) {
             return res.status(error.status || 400).json({
                 success: false,
-                message: error.message || 'Failed to create cost center',
+                message: (0, safe_error_message_1.safeErrorMessage)(error, 'Failed to create cost center'),
                 data: null,
             });
         }
@@ -102,7 +104,7 @@ let AssetCostCenterController = class AssetCostCenterController {
         catch (error) {
             return res.status(error.status || 400).json({
                 success: false,
-                message: error.message || 'Failed to update cost center',
+                message: (0, safe_error_message_1.safeErrorMessage)(error, 'Failed to update cost center'),
                 data: null,
             });
         }
@@ -126,7 +128,7 @@ let AssetCostCenterController = class AssetCostCenterController {
         catch (error) {
             return res.status(400).json({
                 success: false,
-                message: error.message || 'Failed to fetch cost center',
+                message: (0, safe_error_message_1.safeErrorMessage)(error, 'Failed to fetch cost center'),
                 data: null,
             });
         }
@@ -157,7 +159,7 @@ let AssetCostCenterController = class AssetCostCenterController {
             return res.status(common_1.HttpStatus.INTERNAL_SERVER_ERROR).json({
                 status: 'error',
                 message: 'Failed to activate cost centers',
-                error: error.message || error,
+                error: (0, safe_error_message_1.safeErrorMessage)(error),
             });
         }
     }
@@ -187,7 +189,7 @@ let AssetCostCenterController = class AssetCostCenterController {
             return res.status(common_1.HttpStatus.INTERNAL_SERVER_ERROR).json({
                 status: 'error',
                 message: 'Failed to deactivate cost centers',
-                error: error.message || error,
+                error: (0, safe_error_message_1.safeErrorMessage)(error),
             });
         }
     }
@@ -209,7 +211,7 @@ let AssetCostCenterController = class AssetCostCenterController {
             return res.status(common_1.HttpStatus.INTERNAL_SERVER_ERROR).json({
                 status: 'error',
                 message: 'Failed to delete cost centers',
-                error: error.message || error,
+                error: (0, safe_error_message_1.safeErrorMessage)(error),
             });
         }
     }
@@ -294,6 +296,7 @@ __decorate([
 ], AssetCostCenterController.prototype, "generateCostCenterCode", null);
 __decorate([
     (0, common_1.Post)('create-new-cost-center'),
+    (0, require_permission_decorator_1.RequirePermission)('Organization Setting', 'ADD', 'Cost Center'),
     (0, common_1.UseGuards)(api_key_guard_1.ApiKeyGuard, jwt_auth_guard_1.JwtAuthGuard),
     __param(0, (0, common_1.Body)()),
     __param(1, (0, common_1.Req)()),
@@ -304,6 +307,7 @@ __decorate([
 ], AssetCostCenterController.prototype, "createNewCostCenter", null);
 __decorate([
     (0, common_1.Post)('update-cost-center-by-id'),
+    (0, require_permission_decorator_1.RequirePermission)('Organization Setting', 'EDIT', 'Cost Center'),
     (0, common_1.UseGuards)(api_key_guard_1.ApiKeyGuard, jwt_auth_guard_1.JwtAuthGuard),
     __param(0, (0, common_1.Body)()),
     __param(1, (0, common_1.Req)()),
@@ -323,6 +327,7 @@ __decorate([
 ], AssetCostCenterController.prototype, "getCostCenterById", null);
 __decorate([
     (0, common_1.Post)('activate-cost-centers'),
+    (0, require_permission_decorator_1.RequirePermission)('Organization Setting', 'TOGGLE', 'Cost Center'),
     (0, common_1.UseGuards)(api_key_guard_1.ApiKeyGuard, jwt_auth_guard_1.JwtAuthGuard),
     __param(0, (0, common_1.Body)()),
     __param(1, (0, common_1.Res)()),
@@ -333,6 +338,7 @@ __decorate([
 ], AssetCostCenterController.prototype, "activateCostCenters", null);
 __decorate([
     (0, common_1.Post)('deactivate-cost-centers'),
+    (0, require_permission_decorator_1.RequirePermission)('Organization Setting', 'TOGGLE', 'Cost Center'),
     (0, common_1.UseGuards)(api_key_guard_1.ApiKeyGuard, jwt_auth_guard_1.JwtAuthGuard),
     __param(0, (0, common_1.Body)()),
     __param(1, (0, common_1.Res)()),
@@ -343,6 +349,7 @@ __decorate([
 ], AssetCostCenterController.prototype, "deactivateCostCenters", null);
 __decorate([
     (0, common_1.Post)('delete-cost-centers'),
+    (0, require_permission_decorator_1.RequirePermission)('Organization Setting', 'DELETE', 'Cost Center'),
     (0, common_1.UseGuards)(api_key_guard_1.ApiKeyGuard, jwt_auth_guard_1.JwtAuthGuard),
     __param(0, (0, common_1.Body)()),
     __param(1, (0, common_1.Res)()),
@@ -371,6 +378,7 @@ __decorate([
 ], AssetCostCenterController.prototype, "generateCostCenterTemplate", null);
 __decorate([
     (0, common_1.Post)('create-bulk-cost-centers'),
+    (0, require_permission_decorator_1.RequirePermission)('Organization Setting', 'IMPORT', 'Cost Center'),
     (0, common_1.UseGuards)(api_key_guard_1.ApiKeyGuard, jwt_auth_guard_1.JwtAuthGuard),
     __param(0, (0, common_1.Body)()),
     __param(1, (0, common_1.Req)()),

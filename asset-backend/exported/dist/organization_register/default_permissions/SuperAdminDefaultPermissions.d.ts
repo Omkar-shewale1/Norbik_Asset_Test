@@ -59,6 +59,20 @@ export declare const SuperAdminDefaultPermission: ({
     submodule: number;
     actions: {
         VIEW: boolean;
+        EXPORT: boolean;
+        ADD?: undefined;
+        EDIT?: undefined;
+        IMPORT?: undefined;
+        ASSIGN?: undefined;
+        DELETE?: undefined;
+        TOGGLE?: undefined;
+        PRINT?: undefined;
+    };
+} | {
+    module: number;
+    submodule: number;
+    actions: {
+        VIEW: boolean;
         EDIT: boolean;
         EXPORT: boolean;
         ADD?: undefined;
@@ -75,6 +89,20 @@ export declare const SuperAdminDefaultPermission: ({
         VIEW: boolean;
         EDIT: boolean;
         ADD?: undefined;
+        IMPORT?: undefined;
+        EXPORT?: undefined;
+        ASSIGN?: undefined;
+        DELETE?: undefined;
+        TOGGLE?: undefined;
+        PRINT?: undefined;
+    };
+} | {
+    module: number;
+    submodule: number;
+    actions: {
+        ADD: boolean;
+        VIEW: boolean;
+        EDIT?: undefined;
         IMPORT?: undefined;
         EXPORT?: undefined;
         ASSIGN?: undefined;
@@ -130,11 +158,11 @@ export declare const SuperAdminDefaultPermission: ({
     actions: {
         ADD: boolean;
         VIEW: boolean;
-        EDIT: boolean;
         DELETE: boolean;
         TOGGLE: boolean;
-        EXPORT: boolean;
+        EDIT?: undefined;
         IMPORT?: undefined;
+        EXPORT?: undefined;
         ASSIGN?: undefined;
         PRINT?: undefined;
     };
@@ -145,39 +173,11 @@ export declare const SuperAdminDefaultPermission: ({
         ADD: boolean;
         VIEW: boolean;
         EDIT: boolean;
-        TOGGLE: boolean;
-        IMPORT?: undefined;
-        EXPORT?: undefined;
-        ASSIGN?: undefined;
-        DELETE?: undefined;
-        PRINT?: undefined;
-    };
-} | {
-    module: number;
-    submodule: number;
-    actions: {
-        VIEW: boolean;
-        EDIT: boolean;
         DELETE: boolean;
+        EXPORT: boolean;
         TOGGLE: boolean;
-        EXPORT: boolean;
-        ADD?: undefined;
         IMPORT?: undefined;
         ASSIGN?: undefined;
-        PRINT?: undefined;
-    };
-} | {
-    module: number;
-    submodule: number;
-    actions: {
-        VIEW: boolean;
-        EXPORT: boolean;
-        ADD?: undefined;
-        EDIT?: undefined;
-        IMPORT?: undefined;
-        ASSIGN?: undefined;
-        DELETE?: undefined;
-        TOGGLE?: undefined;
         PRINT?: undefined;
     };
 } | {
@@ -198,52 +198,10 @@ export declare const SuperAdminDefaultPermission: ({
     module: number;
     submodule: number;
     actions: {
-        ADD: boolean;
-        VIEW: boolean;
-        EDIT?: undefined;
-        IMPORT?: undefined;
-        EXPORT?: undefined;
-        ASSIGN?: undefined;
-        DELETE?: undefined;
-        TOGGLE?: undefined;
-        PRINT?: undefined;
-    };
-} | {
-    module: number;
-    submodule: number;
-    actions: {
-        ADD: boolean;
-        VIEW: boolean;
-        EDIT: boolean;
-        IMPORT?: undefined;
-        EXPORT?: undefined;
-        ASSIGN?: undefined;
-        DELETE?: undefined;
-        TOGGLE?: undefined;
-        PRINT?: undefined;
-    };
-} | {
-    module: number;
-    submodule: number;
-    actions: {
         EDIT: boolean;
         VIEW?: undefined;
         ADD?: undefined;
         IMPORT?: undefined;
-        EXPORT?: undefined;
-        ASSIGN?: undefined;
-        DELETE?: undefined;
-        TOGGLE?: undefined;
-        PRINT?: undefined;
-    };
-} | {
-    module: number;
-    submodule: number;
-    actions: {
-        VIEW: boolean;
-        IMPORT: boolean;
-        ADD?: undefined;
-        EDIT?: undefined;
         EXPORT?: undefined;
         ASSIGN?: undefined;
         DELETE?: undefined;

@@ -15,14 +15,16 @@ Object.defineProperty(exports, "__esModule", { value: true });
 exports.ManageAssetController = void 0;
 const common_1 = require("@nestjs/common");
 const platform_express_1 = require("@nestjs/platform-express");
-const multer_1 = require("multer");
-const path_1 = require("path");
+const tenant_file_interceptor_1 = require("../common/upload/tenant-file.interceptor");
 const api_key_guard_1 = require("../auth/api-key.guard");
 const jwt_auth_guard_1 = require("../auth/jwt-auth.guard");
 const list_view_dto_1 = require("../common/listviewDTO/list-view.dto");
 const redis_service_1 = require("../common/redis/redis.service");
 const tendant_and_schema_helper_1 = require("../common/utils/tendant_and_schema.helper");
 const manage_asset_service_1 = require("./manage-asset.service");
+const require_permission_decorator_1 = require("../auth/require-permission.decorator");
+const safe_error_message_1 = require("../common/errors/safe-error-message");
+const SCRAP_DOCUMENT_MAX_BYTES = 5 * 1024 * 1024;
 let ManageAssetController = class ManageAssetController {
     constructor(manageAssetService, redisService) {
         this.manageAssetService = manageAssetService;
@@ -64,9 +66,10 @@ let ManageAssetController = class ManageAssetController {
     async getAllMaintenance(dto, req) {
         try {
             const { schema, register_login_user_id } = (0, tendant_and_schema_helper_1.getOrganizationMetadata)(req);
+            const branchIds = JSON.parse(req.cookies?.branch_access || '[]').map(Number);
             dto.schema = schema,
                 dto.login_user_id = register_login_user_id;
-            const result = await this.manageAssetService.getAllMaintenance(dto);
+            const result = await this.manageAssetService.getAllMaintenance(dto, branchIds);
             return result;
         }
         catch (error) {
@@ -74,11 +77,11 @@ let ManageAssetController = class ManageAssetController {
             return {
                 success: false,
                 message: 'Failed to fetch maintenance records',
-                error: error.message,
+                error: (0, safe_error_message_1.safeErrorMessage)(error),
             };
         }
     }
-    async getSingleMaintenance(maintenance_id) {
+    async getSingleMaintenance(maintenance_id, req) {
         if (!maintenance_id) {
             return {
                 status: 400,
@@ -86,22 +89,26 @@ let ManageAssetController = class ManageAssetController {
                 data: null,
             };
         }
-        return this.manageAssetService.getSingleMaintenance(maintenance_id);
+        const branchIds = JSON.parse(req.cookies?.branch_access || '[]').map(Number);
+        return this.manageAssetService.getSingleMaintenance(maintenance_id, branchIds);
     }
     async updateMaintenance(body, req) {
         const { schema } = (0, tendant_and_schema_helper_1.getOrganizationMetadata)(req);
-        return this.manageAssetService.updateMaintenance(body, schema);
+        const branchIds = JSON.parse(req.cookies?.branch_access || '[]').map(Number);
+        return this.manageAssetService.updateMaintenance(body, schema, branchIds);
     }
     async updateMaintenanceStatus(body, req) {
         const { schema } = (0, tendant_and_schema_helper_1.getOrganizationMetadata)(req);
-        return this.manageAssetService.updateMaintenanceStatus(body, schema);
+        const branchIds = JSON.parse(req.cookies?.branch_access || '[]').map(Number);
+        return this.manageAssetService.updateMaintenanceStatus(body, schema, branchIds);
     }
     async getAllScrap(dto, req) {
         try {
             const { schema, register_login_user_id } = (0, tendant_and_schema_helper_1.getOrganizationMetadata)(req);
+            const branchIds = JSON.parse(req.cookies?.branch_access || '[]').map(Number);
             dto.schema = schema;
             dto.login_user_id = register_login_user_id;
-            const result = await this.manageAssetService.getAllScrap(dto);
+            const result = await this.manageAssetService.getAllScrap(dto, branchIds);
             return result;
         }
         catch (error) {
@@ -109,11 +116,11 @@ let ManageAssetController = class ManageAssetController {
             return {
                 success: false,
                 message: 'Failed to fetch scrap records',
-                error: error.message,
+                error: (0, safe_error_message_1.safeErrorMessage)(error),
             };
         }
     }
-    async getSingleScrap(scrap_id) {
+    async getSingleScrap(scrap_id, req) {
         if (!scrap_id) {
             return {
                 status: 400,
@@ -121,7 +128,8 @@ let ManageAssetController = class ManageAssetController {
                 data: null,
             };
         }
-        return this.manageAssetService.getSingleScrap(scrap_id);
+        const branchIds = JSON.parse(req.cookies?.branch_access || '[]').map(Number);
+        return this.manageAssetService.getSingleScrap(scrap_id, branchIds);
     }
     async updateScrap(body, req, files) {
         console.log('BODY:', body);
@@ -140,6 +148,7 @@ let ManageAssetController = class ManageAssetController {
                 }
             }
         }
+        const storedPathOf = (f) => f?.storedPath ?? null;
         const dto = {
             scrap_ids: scrapIds,
             scrapDate: body.scrap_date,
@@ -157,32 +166,39 @@ let ManageAssetController = class ManageAssetController {
             approvedBy: body.approved_by,
             scrappedBy: body.scrapped_by,
             notes: body.notes,
+            pickupDate: body.pickup_date,
+            handoverDate: body.handover_date,
+            donationAssetCondition: body.donation_asset_condition,
             assetCondition: body.asset_condition,
-            certificateOfDisposal: files.certificate_of_disposal?.[0]?.path ?? null,
-            donationLetterNo: files.donation_letter_no?.[0]?.path ?? null,
-            authorizationApproval: files.authorization_approval?.[0]?.path ?? null,
-            approvalDocument: files.approval_document?.[0]?.path ?? null,
+            certificateOfDisposal: storedPathOf(files.certificate_of_disposal?.[0]),
+            donationLetterNo: storedPathOf(files.donation_letter_no?.[0]),
+            authorizationApproval: storedPathOf(files.authorization_approval?.[0]),
+            approvalDocument: storedPathOf(files.approval_document?.[0]),
         };
         const { schema } = (0, tendant_and_schema_helper_1.getOrganizationMetadata)(req);
-        return this.manageAssetService.updateScrap(dto, schema);
+        const branchIds = JSON.parse(req.cookies?.branch_access || '[]').map(Number);
+        return this.manageAssetService.updateScrap(dto, schema, branchIds);
     }
     async updateScrapStatus(body, req) {
         console.log('BODY:', body);
         const { schema, register_login_user_id } = (0, tendant_and_schema_helper_1.getOrganizationMetadata)(req);
         body.schema = schema;
         body.login_user_id = register_login_user_id;
-        return this.manageAssetService.updateScrapStatus(body);
+        const branchIds = JSON.parse(req.cookies?.branch_access || '[]').map(Number);
+        return this.manageAssetService.updateScrapStatus(body, branchIds);
     }
     async sidebarCount(req) {
         const branchIds = JSON.parse(req.cookies?.branch_access || '[]').map(Number);
-        return this.manageAssetService.manageAssetsSidebarCount(branchIds);
+        const { schema, register_login_user_id } = (0, tendant_and_schema_helper_1.getOrganizationMetadata)(req);
+        return this.manageAssetService.manageAssetsSidebarCount(branchIds, schema, register_login_user_id);
     }
     async exportMaintenance(res, dto, req) {
         try {
             const { schema, register_login_user_id } = (0, tendant_and_schema_helper_1.getOrganizationMetadata)(req);
             dto.schema = schema;
             dto.login_user_id = register_login_user_id;
-            const buffer = await this.manageAssetService.exportMaintenanceToExcel(dto);
+            const branchIds = JSON.parse(req.cookies?.branch_access || '[]').map(Number);
+            const buffer = await this.manageAssetService.exportMaintenanceToExcel(dto, branchIds);
             const now = new Date();
             const dateStamp = now.toISOString().slice(0, 10);
             const timeStamp = now
@@ -205,7 +221,7 @@ let ManageAssetController = class ManageAssetController {
             res.status(500).json({
                 success: false,
                 message: 'An error occurred while exporting maintenance records',
-                error: error.message,
+                error: (0, safe_error_message_1.safeErrorMessage)(error),
             });
         }
     }
@@ -214,7 +230,8 @@ let ManageAssetController = class ManageAssetController {
             const { schema, register_login_user_id } = (0, tendant_and_schema_helper_1.getOrganizationMetadata)(req);
             dto.schema = schema;
             dto.login_user_id = register_login_user_id;
-            const buffer = await this.manageAssetService.exportScrapToExcel(dto);
+            const branchIds = JSON.parse(req.cookies?.branch_access || '[]').map(Number);
+            const buffer = await this.manageAssetService.exportScrapToExcel(dto, branchIds);
             const now = new Date();
             const dateStamp = now.toISOString().slice(0, 10);
             const timeStamp = now
@@ -237,7 +254,7 @@ let ManageAssetController = class ManageAssetController {
             res.status(500).json({
                 success: false,
                 message: 'An error occurred while exporting scrap records',
-                error: error.message,
+                error: (0, safe_error_message_1.safeErrorMessage)(error),
             });
         }
     }
@@ -245,6 +262,7 @@ let ManageAssetController = class ManageAssetController {
 exports.ManageAssetController = ManageAssetController;
 __decorate([
     (0, common_1.Post)('schedule-maintenance'),
+    (0, require_permission_decorator_1.RequirePermission)('Asset Operation', 'EDIT', 'Maintenance'),
     (0, common_1.UseGuards)(api_key_guard_1.ApiKeyGuard, jwt_auth_guard_1.JwtAuthGuard),
     __param(0, (0, common_1.Body)()),
     __param(1, (0, common_1.Req)()),
@@ -254,6 +272,7 @@ __decorate([
 ], ManageAssetController.prototype, "scheduleMaintenance", null);
 __decorate([
     (0, common_1.Post)('mark-for-scrap'),
+    (0, require_permission_decorator_1.RequirePermission)('Asset Operation', 'EDIT', 'Scrap'),
     (0, common_1.UseGuards)(api_key_guard_1.ApiKeyGuard, jwt_auth_guard_1.JwtAuthGuard),
     __param(0, (0, common_1.Body)()),
     __param(1, (0, common_1.Req)()),
@@ -274,12 +293,14 @@ __decorate([
     (0, common_1.Get)('get-single-maintenance'),
     (0, common_1.UseGuards)(api_key_guard_1.ApiKeyGuard, jwt_auth_guard_1.JwtAuthGuard),
     __param(0, (0, common_1.Query)('maintenance_id')),
+    __param(1, (0, common_1.Req)()),
     __metadata("design:type", Function),
-    __metadata("design:paramtypes", [Number]),
+    __metadata("design:paramtypes", [Number, Object]),
     __metadata("design:returntype", Promise)
 ], ManageAssetController.prototype, "getSingleMaintenance", null);
 __decorate([
     (0, common_1.Post)('update-maintenance'),
+    (0, require_permission_decorator_1.RequirePermission)('Asset Operation', 'EDIT', 'Maintenance'),
     (0, common_1.UseGuards)(api_key_guard_1.ApiKeyGuard, jwt_auth_guard_1.JwtAuthGuard),
     __param(0, (0, common_1.Body)()),
     __param(1, (0, common_1.Req)()),
@@ -289,6 +310,7 @@ __decorate([
 ], ManageAssetController.prototype, "updateMaintenance", null);
 __decorate([
     (0, common_1.Post)('update-maintenance-status'),
+    (0, require_permission_decorator_1.RequirePermission)('Asset Operation', 'EDIT', 'Maintenance'),
     (0, common_1.UseGuards)(api_key_guard_1.ApiKeyGuard, jwt_auth_guard_1.JwtAuthGuard),
     __param(0, (0, common_1.Body)()),
     __param(1, (0, common_1.Req)()),
@@ -309,12 +331,14 @@ __decorate([
     (0, common_1.Get)('get-single-scrap'),
     (0, common_1.UseGuards)(api_key_guard_1.ApiKeyGuard, jwt_auth_guard_1.JwtAuthGuard),
     __param(0, (0, common_1.Query)('scrap_id')),
+    __param(1, (0, common_1.Req)()),
     __metadata("design:type", Function),
-    __metadata("design:paramtypes", [Number]),
+    __metadata("design:paramtypes", [Number, Object]),
     __metadata("design:returntype", Promise)
 ], ManageAssetController.prototype, "getSingleScrap", null);
 __decorate([
     (0, common_1.Post)('update-scrap'),
+    (0, require_permission_decorator_1.RequirePermission)('Asset Operation', 'EDIT', 'Scrap'),
     (0, common_1.UseGuards)(api_key_guard_1.ApiKeyGuard, jwt_auth_guard_1.JwtAuthGuard),
     (0, common_1.UseInterceptors)((0, platform_express_1.FileFieldsInterceptor)([
         { name: 'certificate_of_disposal', maxCount: 1 },
@@ -322,14 +346,13 @@ __decorate([
         { name: 'authorization_approval', maxCount: 1 },
         { name: 'approval_document', maxCount: 1 },
     ], {
-        storage: (0, multer_1.diskStorage)({
-            destination: './uploads/scrap_documents',
-            filename: (req, file, cb) => {
-                const uniqueSuffix = Date.now() + '-' + Math.round(Math.random() * 1e9);
-                const fileExt = (0, path_1.extname)(file.originalname);
-                cb(null, `${file.fieldname}-${uniqueSuffix}${fileExt}`);
-            },
-        }),
+        storage: (0, tenant_file_interceptor_1.tempDiskStorage)(),
+        limits: { fileSize: SCRAP_DOCUMENT_MAX_BYTES },
+    }), (0, tenant_file_interceptor_1.TenantFileInterceptor)({
+        prefix: 'scrap',
+        allowedExtensions: ['pdf', 'png', 'jpg', 'webp', 'gif'],
+        noLeadingSlash: true,
+        maxBytes: SCRAP_DOCUMENT_MAX_BYTES,
     })),
     __param(0, (0, common_1.Body)()),
     __param(1, (0, common_1.Req)()),
@@ -340,6 +363,7 @@ __decorate([
 ], ManageAssetController.prototype, "updateScrap", null);
 __decorate([
     (0, common_1.Post)('update-scrap-status'),
+    (0, require_permission_decorator_1.RequirePermission)('Asset Operation', 'EDIT', 'Scrap'),
     (0, common_1.UseGuards)(api_key_guard_1.ApiKeyGuard, jwt_auth_guard_1.JwtAuthGuard),
     __param(0, (0, common_1.Body)()),
     __param(1, (0, common_1.Req)()),

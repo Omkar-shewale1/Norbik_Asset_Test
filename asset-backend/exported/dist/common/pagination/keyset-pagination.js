@@ -2,6 +2,7 @@
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.encodeCursor = encodeCursor;
 exports.decodeCursor = decodeCursor;
+exports.statusSortOrder = statusSortOrder;
 exports.buildKeyset = buildKeyset;
 exports.applyOffsetRaw = applyOffsetRaw;
 exports.finalizePage = finalizePage;
@@ -33,6 +34,42 @@ function normDir(order) {
 function opposite(order) {
     return order === 'ASC' ? 'DESC' : 'ASC';
 }
+function statusSortOrder(expr, order) {
+    return /\.is_active"?$/.test(expr) ? opposite(order) : order;
+}
+function timestampColumnType(qb, expr) {
+    const m = /^"?([A-Za-z_]\w*)"?\."?([A-Za-z_]\w*)"?$/.exec((expr || '').trim());
+    if (!m)
+        return null;
+    const alias = qb.expressionMap.aliases.find((a) => a.name === m[1]);
+    if (!alias || !alias.hasMetadata)
+        return null;
+    const col = alias.metadata.columns.find((c) => c.propertyName === m[2] || c.databaseName === m[2]);
+    if (!col)
+        return null;
+    if (col.type === Date)
+        return 'timestamp';
+    const t = String(col.type).toLowerCase();
+    if (t === 'timestamptz' || t.includes('with time zone'))
+        return 'timestamptz';
+    return /timestamp|datetime/.test(t) ? 'timestamp' : null;
+}
+function cursorValueForSql(v) {
+    if (typeof v !== 'string' ||
+        !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,3})?Z$/.test(v)) {
+        return v;
+    }
+    const d = new Date(v);
+    if (Number.isNaN(d.getTime()))
+        return v;
+    const p = (n, w = 2) => String(n).padStart(w, '0');
+    const off = -d.getTimezoneOffset();
+    const sign = off >= 0 ? '+' : '-';
+    const a = Math.abs(off);
+    return (`${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}` +
+        `T${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}.${p(d.getMilliseconds(), 3)}` +
+        `${sign}${p(Math.floor(a / 60))}:${p(a % 60)}`);
+}
 function buildKeyset(opts) {
     const { qb, columnMap, sort, defaultSort, idColumn, idDbColumn, cursor, direction = 'next', paramPrefix = 'ks', predicate = 'where', timestampSort = false, } = opts;
     const requested = sort && sort.length > 0 ? sort[0] : defaultSort;
@@ -43,21 +80,37 @@ function buildKeyset(opts) {
     const requestedOrder = normDir(requested.order ?? defaultSort.order);
     const isPrev = direction === 'prev';
     const scanOrder = isPrev ? opposite(requestedOrder) : requestedOrder;
-    qb.orderBy(sortDbColumn, scanOrder, 'NULLS LAST').addOrderBy(idDbColumn, scanOrder);
+    const detectedTs = timestampSort
+        ? null
+        : timestampColumnType(qb, sortDbColumn);
+    const isTimestamp = timestampSort || detectedTs !== null;
+    const sortExpr = isTimestamp
+        ? `date_trunc('milliseconds', ${sortDbColumn})`
+        : sortDbColumn;
+    const columnOrder = statusSortOrder(sortDbColumn, scanOrder);
+    const nullsAfter = columnOrder === 'DESC';
+    qb.orderBy(sortExpr, columnOrder, nullsAfter ? 'NULLS LAST' : 'NULLS FIRST').addOrderBy(idDbColumn, scanOrder);
     const decoded = decodeCursor(cursor);
     if (decoded) {
         const op = scanOrder === 'ASC' ? '>' : '<';
+        const columnOp = columnOrder === 'ASC' ? '>' : '<';
         const vParam = `${paramPrefix}_v`;
         const idParam = `${paramPrefix}_id`;
-        const vRef = timestampSort ? `:${vParam}::timestamptz` : `:${vParam}`;
+        const vRef = timestampSort
+            ? `date_trunc('milliseconds', :${vParam}::timestamptz)`
+            : detectedTs
+                ? `date_trunc('milliseconds', CAST(:${vParam} AS ${detectedTs}))`
+                : `:${vParam}`;
         const add = (sql, params) => predicate === 'having'
             ? qb.andHaving(sql, params)
             : qb.andWhere(sql, params);
         if (decoded.v === null || decoded.v === undefined) {
-            add(`${idDbColumn} ${op} :${idParam}`, { [idParam]: decoded.id });
+            add(nullsAfter
+                ? `(${sortExpr} IS NULL AND ${idDbColumn} ${op} :${idParam})`
+                : `(${sortExpr} IS NOT NULL OR (${sortExpr} IS NULL AND ${idDbColumn} ${op} :${idParam}))`, { [idParam]: decoded.id });
         }
         else {
-            add(`(${sortDbColumn} ${op} ${vRef} OR (${sortDbColumn} = ${vRef} AND ${idDbColumn} ${op} :${idParam}))`, { [vParam]: decoded.v, [idParam]: decoded.id });
+            add(`(${sortExpr} ${columnOp} ${vRef} OR (${sortExpr} = ${vRef} AND ${idDbColumn} ${op} :${idParam})${nullsAfter ? ` OR ${sortExpr} IS NULL` : ''})`, { [vParam]: cursorValueForSql(decoded.v), [idParam]: decoded.id });
         }
     }
     return { sortColumn, requestedOrder, reversed: isPrev };

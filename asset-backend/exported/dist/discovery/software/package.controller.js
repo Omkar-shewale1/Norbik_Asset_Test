@@ -59,6 +59,7 @@ const audit_service_1 = require("../audit/audit.service");
 const discovery_permission_guard_1 = require("../rbac/discovery-permission.guard");
 const discovery_permissions_1 = require("../rbac/discovery-permissions");
 const package_service_1 = require("./package.service");
+const safe_error_message_1 = require("../../common/errors/safe-error-message");
 const MAX_UPLOAD_BYTES = Number(process.env.DISCOVERY_PACKAGE_MAX_MB || 2048) * 1024 * 1024;
 let PackageController = class PackageController {
     constructor(packages, audit, requestContext) {
@@ -78,7 +79,7 @@ let PackageController = class PackageController {
             return { status: true, packages: await this.packages.list(this.resolveSchema(), { status, search, kind }) };
         }
         catch (error) {
-            return { status: false, message: 'Failed to list packages', error: error?.message ?? String(error), packages: [] };
+            return { status: false, message: 'Failed to list packages', error: (0, safe_error_message_1.safeErrorMessage)(error), packages: [] };
         }
     }
     async get(id) {

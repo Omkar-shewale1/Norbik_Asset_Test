@@ -22,7 +22,7 @@ export declare class DiscoveryController {
     } | {
         status: boolean;
         message: string;
-        error: any;
+        error: string;
         devices: any[];
         count?: undefined;
     }>;
@@ -41,7 +41,7 @@ export declare class DiscoveryController {
     } | {
         status: boolean;
         message: string;
-        error: any;
+        error: string;
         device?: undefined;
     }>;
     summary(): Promise<{
@@ -55,7 +55,7 @@ export declare class DiscoveryController {
     } | {
         status: boolean;
         message: string;
-        error: any;
+        error: string;
     }>;
     status(): Promise<{
         running: boolean;
@@ -70,13 +70,9 @@ export declare class DiscoveryController {
     } | {
         status: boolean;
         message: string;
-        error: any;
+        error: string;
     }>;
-    scan(): Promise<import("./discovery.service").RunScanResult | {
-        status: boolean;
-        message: string;
-        error: any;
-    }>;
+    scan(): Promise<import("./discovery.service").RunScanResult>;
     reclassify(): Promise<{
         status: boolean;
         updated: number;
@@ -85,7 +81,7 @@ export declare class DiscoveryController {
     } | {
         status: boolean;
         message: string;
-        error: any;
+        error: string;
         updated?: undefined;
     }>;
     setDeviceType(body: {
@@ -99,7 +95,7 @@ export declare class DiscoveryController {
     } | {
         status: boolean;
         message: string;
-        error: any;
+        error: string;
         updated?: undefined;
     }>;
     setDeviceExclusion(id: string, body: {
@@ -118,7 +114,7 @@ export declare class DiscoveryController {
     } | {
         status: boolean;
         message: string;
-        error: any;
+        error: string;
         updated?: undefined;
     }>;
     exportDevicesCsv(res: Response, filters: DeviceListFilters): Promise<void>;
@@ -132,7 +128,7 @@ export declare class DiscoveryController {
     } | {
         status: boolean;
         message: string;
-        error: any;
+        error: string;
         agents: any[];
         count?: undefined;
     }>;
@@ -147,7 +143,7 @@ export declare class DiscoveryController {
     } | {
         status: boolean;
         message: string;
-        error: any;
+        error: string;
         job?: undefined;
     }>;
     listAgentJobs(agentId: string): Promise<{
@@ -158,7 +154,7 @@ export declare class DiscoveryController {
     } | {
         status: boolean;
         message: string;
-        error: any;
+        error: string;
         jobs: any[];
     }>;
     revokeAgent(agentId: string): Promise<{
@@ -172,7 +168,7 @@ export declare class DiscoveryController {
     } | {
         status: boolean;
         message: string;
-        error: any;
+        error: string;
     }>;
     getConfig(): Promise<{
         status: boolean;
@@ -182,7 +178,7 @@ export declare class DiscoveryController {
     } | {
         status: boolean;
         message: string;
-        error: any;
+        error: string;
         config?: undefined;
     }>;
     updateConfig(patch: Partial<DiscoveryConfig>): Promise<{
@@ -193,7 +189,7 @@ export declare class DiscoveryController {
     } | {
         status: boolean;
         message: string;
-        error: any;
+        error: string;
         config?: undefined;
     }>;
 }

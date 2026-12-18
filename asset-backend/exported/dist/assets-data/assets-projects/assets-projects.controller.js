@@ -16,6 +16,7 @@ exports.AssetsProjectsController = void 0;
 const common_1 = require("@nestjs/common");
 const api_key_guard_1 = require("../../auth/api-key.guard");
 const jwt_auth_guard_1 = require("../../auth/jwt-auth.guard");
+const require_permission_decorator_1 = require("../../auth/require-permission.decorator");
 const crypto_utils_1 = require("../../common/encryption_decryption/crypto-utils");
 const bulk_selection_dto_1 = require("../../common/dto/bulk-selection.dto");
 const list_view_dto_1 = require("../../common/listviewDTO/list-view.dto");
@@ -25,6 +26,7 @@ const create_new_project_dto_1 = require("./dto/create-new-project.dto");
 const get_project_by_id_dto_1 = require("./dto/get-project-by-id.dto");
 const get_projects_dropdown_dto_1 = require("./dto/get-projects-dropdown.dto");
 const update_assets_project_dto_1 = require("./dto/update-assets-project.dto");
+const safe_error_message_1 = require("../../common/errors/safe-error-message");
 let AssetsProjectsController = class AssetsProjectsController {
     constructor(assetsProjectsService) {
         this.assetsProjectsService = assetsProjectsService;
@@ -42,7 +44,7 @@ let AssetsProjectsController = class AssetsProjectsController {
             return {
                 success: false,
                 message: 'An error occurred while fetching projects',
-                error: error.message,
+                error: (0, safe_error_message_1.safeErrorMessage)(error),
             };
         }
     }
@@ -59,7 +61,7 @@ let AssetsProjectsController = class AssetsProjectsController {
             return {
                 success: false,
                 message: 'An error occurred while fetching project dropdown data.',
-                error: error.message,
+                error: (0, safe_error_message_1.safeErrorMessage)(error),
             };
         }
     }
@@ -85,7 +87,7 @@ let AssetsProjectsController = class AssetsProjectsController {
         catch (error) {
             return res.status(error.status || 400).json({
                 success: false,
-                message: error.message || 'Failed to create project',
+                message: (0, safe_error_message_1.safeErrorMessage)(error, 'Failed to create project'),
                 data: null,
             });
         }
@@ -109,7 +111,7 @@ let AssetsProjectsController = class AssetsProjectsController {
         catch (error) {
             return res.status(400).json({
                 success: false,
-                message: error.message || 'Failed to fetch project',
+                message: (0, safe_error_message_1.safeErrorMessage)(error, 'Failed to fetch project'),
                 data: null,
             });
         }
@@ -128,7 +130,7 @@ let AssetsProjectsController = class AssetsProjectsController {
         catch (error) {
             return res.status(error.status || 400).json({
                 success: false,
-                message: error.message || 'Failed to update project',
+                message: (0, safe_error_message_1.safeErrorMessage)(error, 'Failed to update project'),
                 data: null,
             });
         }
@@ -170,7 +172,7 @@ let AssetsProjectsController = class AssetsProjectsController {
             return res.status(common_1.HttpStatus.INTERNAL_SERVER_ERROR).json({
                 status: 'error',
                 message: 'Failed to activate projects',
-                error: error.message || error,
+                error: (0, safe_error_message_1.safeErrorMessage)(error),
             });
         }
     }
@@ -200,7 +202,7 @@ let AssetsProjectsController = class AssetsProjectsController {
             return res.status(common_1.HttpStatus.INTERNAL_SERVER_ERROR).json({
                 status: 'error',
                 message: 'Failed to deactivate projects',
-                error: error.message || error,
+                error: (0, safe_error_message_1.safeErrorMessage)(error),
             });
         }
     }
@@ -294,6 +296,7 @@ __decorate([
 ], AssetsProjectsController.prototype, "generateProjectCode", null);
 __decorate([
     (0, common_1.Post)('create-new-project'),
+    (0, require_permission_decorator_1.RequirePermission)('Organization Setting', 'ADD', 'Project'),
     __param(0, (0, common_1.Body)()),
     __param(1, (0, common_1.Req)()),
     __param(2, (0, common_1.Res)()),
@@ -311,6 +314,7 @@ __decorate([
 ], AssetsProjectsController.prototype, "getProjectById", null);
 __decorate([
     (0, common_1.Post)('update-project-by-id'),
+    (0, require_permission_decorator_1.RequirePermission)('Organization Setting', 'EDIT', 'Project'),
     __param(0, (0, common_1.Body)()),
     __param(1, (0, common_1.Req)()),
     __param(2, (0, common_1.Res)()),
@@ -320,6 +324,7 @@ __decorate([
 ], AssetsProjectsController.prototype, "updateProject", null);
 __decorate([
     (0, common_1.Post)('delete-projects'),
+    (0, require_permission_decorator_1.RequirePermission)('Organization Setting', 'DELETE', 'Project'),
     __param(0, (0, common_1.Body)()),
     __param(1, (0, common_1.Res)()),
     __param(2, (0, common_1.Req)()),
@@ -329,6 +334,7 @@ __decorate([
 ], AssetsProjectsController.prototype, "deleteProjects", null);
 __decorate([
     (0, common_1.Post)('activate-projects'),
+    (0, require_permission_decorator_1.RequirePermission)('Organization Setting', 'TOGGLE', 'Project'),
     __param(0, (0, common_1.Body)()),
     __param(1, (0, common_1.Res)()),
     __param(2, (0, common_1.Req)()),
@@ -338,6 +344,7 @@ __decorate([
 ], AssetsProjectsController.prototype, "activateProjects", null);
 __decorate([
     (0, common_1.Post)('deactivate-projects'),
+    (0, require_permission_decorator_1.RequirePermission)('Organization Setting', 'TOGGLE', 'Project'),
     __param(0, (0, common_1.Body)()),
     __param(1, (0, common_1.Res)()),
     __param(2, (0, common_1.Req)()),
@@ -355,6 +362,7 @@ __decorate([
 ], AssetsProjectsController.prototype, "downloadProjectTemplate", null);
 __decorate([
     (0, common_1.Post)('create-bulk-projects'),
+    (0, require_permission_decorator_1.RequirePermission)('Organization Setting', 'IMPORT', 'Project'),
     __param(0, (0, common_1.Body)()),
     __param(1, (0, common_1.Req)()),
     __metadata("design:type", Function),

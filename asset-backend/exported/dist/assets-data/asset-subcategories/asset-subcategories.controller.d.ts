@@ -16,7 +16,7 @@ export declare class AssetSubcategoriesController {
         message?: undefined;
     } | {
         success: boolean;
-        message: any;
+        message: string;
         data?: undefined;
     }>;
     exportToExcel(search: string, customFiltersStr: string, res: Response): Promise<void>;
@@ -60,7 +60,7 @@ export declare class AssetSubcategoriesController {
     }>;
     fetchSingleAssetSubCategoryData(deleteAssetItemDto: DeleteAssetSubCategoryDto, res: Response): Promise<Response<any, Record<string, any>>>;
     updateSubCategoryData(updateItemDto: UpdateAssetSubcategoryDto, req: any, res: any): Promise<any>;
-    bulkDeleteSubCategories(subCategoryIds: number[], res: Response): Promise<Response<any, Record<string, any>>>;
+    bulkDeleteSubCategories(subCategoryIds: number[], req: any, res: Response): Promise<Response<any, Record<string, any>>>;
     getSubCategoryDropdown(): Promise<{
         success: boolean;
         data: {

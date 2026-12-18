@@ -27,6 +27,7 @@ const module_entity_1 = require("./entity/policy-builder/module.entity");
 const policy_attribute_entity_1 = require("./entity/policy-builder/policy-attribute.entity");
 const special_permission_master_1 = require("./entity/policy-builder/special-permission-master");
 const submodule_entity_1 = require("./entity/policy-builder/submodule.entity");
+const safe_error_message_1 = require("../common/errors/safe-error-message");
 let PolicyBuilderService = class PolicyBuilderService {
     constructor(dataSource, redisService, casbin, moduleRepo, subModuleRepo, actionRepo, domainRepo, casbinRuleRepo, specialPermissionsRepo, policyAttrRepo, rolesRepo, msaRepo) {
         this.dataSource = dataSource;
@@ -141,7 +142,7 @@ let PolicyBuilderService = class PolicyBuilderService {
             return response;
         }
         catch (error) {
-            throw new Error(`Failed to get policies for role ${role}: ${error.message}`);
+            throw new Error(`Failed to get policies for role ${role}: ${(0, safe_error_message_1.safeErrorMessage)(error)}`);
         }
     }
     async upsertMultiplePoliciesNested(dto) {
@@ -372,7 +373,7 @@ let PolicyBuilderService = class PolicyBuilderService {
             return {
                 success: false,
                 message: 'Failed to fetch roles by permission',
-                error: error.message,
+                error: (0, safe_error_message_1.safeErrorMessage)(error),
             };
         }
         finally {

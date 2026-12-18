@@ -1,4 +1,4 @@
-// File: D:\Asset-Dhanshree-Work\Asset-new-theme-ui\src\app\(modules)\item-settings\page.tsx
+// File: D:\Sangam\Asset\Asset-new-theme-ui\src\app\(modules)\item-settings\page.tsx
 import * as entry from '../../../../../src/app/(modules)/item-settings/page.js'
 import type { ResolvingMetadata, ResolvingViewport } from 'next/dist/lib/metadata/types/metadata-interface.js'
 

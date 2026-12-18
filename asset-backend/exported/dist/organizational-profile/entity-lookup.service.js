@@ -69,6 +69,20 @@ let EntityLookupService = class EntityLookupService {
         });
         return count > 0;
     }
+    async getItemIdsWithAssignedAssets(itemIds) {
+        if (!itemIds || itemIds.length === 0)
+            return new Set();
+        const rows = await this.assetMappingRepository
+            .createQueryBuilder('mapping')
+            .innerJoin('mapping.asset', 'asset')
+            .select('asset.asset_item_id', 'asset_item_id')
+            .where('asset.asset_item_id IN (:...itemIds)', { itemIds })
+            .andWhere('mapping.is_deleted = 0')
+            .andWhere('mapping.is_active = 1')
+            .groupBy('asset.asset_item_id')
+            .getRawMany();
+        return new Set(rows.map((r) => Number(r.asset_item_id)));
+    }
     async checkItemHaveAssignedAsset(itemId) {
         const count = await this.assetMappingRepository
             .createQueryBuilder('mapping')

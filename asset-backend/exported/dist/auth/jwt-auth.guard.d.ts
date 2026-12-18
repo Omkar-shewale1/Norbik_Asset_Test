@@ -19,6 +19,7 @@ export declare class JwtAuthGuard implements CanActivate {
     constructor(reflector: Reflector, jwtService: JwtService, tokenService: TokenService, authService: AuthService, userRepository: UserRepository, sessionRepository: Repository<Session>, registerUserLogin: Repository<RegisterUserLogin>);
     canActivate(context: ExecutionContext): Promise<boolean>;
     private finish;
+    private revokeSession;
     private readRefreshInner;
     private parseDurationToMs;
 }

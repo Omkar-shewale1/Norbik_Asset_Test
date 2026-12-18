@@ -12,7 +12,6 @@ exports.userDefaultPermission = [
     { module: 9, submodule: 32, actions: { VIEW: true } },
     { module: 11, submodule: 35, actions: { VIEW: true } },
     { module: 11, submodule: 36, actions: { VIEW: true } },
-    { module: 11, submodule: 37, actions: { VIEW: true } },
     { module: 12, submodule: 41, actions: { EDIT: true } },
     { module: 12, submodule: 42, actions: { VIEW: true, EDIT: true } },
     { module: 12, submodule: 43, actions: { EDIT: true } },

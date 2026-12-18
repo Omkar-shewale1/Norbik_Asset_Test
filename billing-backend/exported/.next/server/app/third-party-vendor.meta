@@ -1,0 +1,15 @@
+{
+  "headers": {
+    "x-nextjs-stale-time": "300",
+    "x-nextjs-prerender": "1",
+    "x-next-cache-tags": "_N_T_/layout,_N_T_/(modules)/layout,_N_T_/(modules)/third-party-vendor/layout,_N_T_/(modules)/third-party-vendor/page,_N_T_/third-party-vendor"
+  },
+  "routeCache": {
+    "key": "/route-cache/APP_PAGE/87a3732c1ec3438e15c5d5402b5ab83609b9ad86a79dbcc0d50dc2ae2fc30473/$/third-party-vendor",
+    "owner": {
+      "kind": "APP_PAGE",
+      "sourceRoute": "/(modules)/third-party-vendor/page"
+    },
+    "isFallback": false
+  }
+}

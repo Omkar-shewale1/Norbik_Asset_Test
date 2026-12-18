@@ -10,17 +10,22 @@ export declare class AssetDataController {
         message: string;
         data: any;
         error?: undefined;
+        httpStatus?: undefined;
     } | {
         status: string;
         message: string;
-        error: any;
+        error: string;
+        httpStatus: number;
         data?: undefined;
     }>;
     filterAssets(body: any, req: any): Promise<{
         success: boolean;
         message: string;
         data: {
-            assets: any[];
+            assets: {
+                value: string;
+                label: string;
+            }[];
             users: {
                 value: number;
                 label: string;
@@ -49,6 +54,7 @@ export declare class AssetDataController {
                 stock_id: any;
                 system_code: any;
             }[];
+            unprintableSerialCount: number;
         };
     }>;
     getFilters(req: any): Promise<{
@@ -89,21 +95,21 @@ export declare class AssetDataController {
     }>;
     generateBarcodes(dto: any): Promise<{
         success: boolean;
-        pdf: string;
-        message?: undefined;
+        message: string;
+        pdf?: undefined;
     } | {
         success: boolean;
-        message: any;
-        pdf?: undefined;
+        pdf: string;
+        message?: undefined;
     }>;
     generateQRcodes(dto: any, req: Request): Promise<{
         success: boolean;
-        pdf: string;
-        message?: undefined;
+        message: string;
+        pdf?: undefined;
     } | {
         success: boolean;
-        message: any;
-        pdf?: undefined;
+        pdf: string;
+        message?: undefined;
     }>;
     printPdf(body: any, res: Response): Promise<void>;
     bulkCreateAssets(dtos: any, req: Request, res: Response): Promise<Response<any, Record<string, any>>>;

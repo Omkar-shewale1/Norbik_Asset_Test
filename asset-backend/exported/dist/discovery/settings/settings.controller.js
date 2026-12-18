@@ -22,6 +22,7 @@ const audit_service_1 = require("../audit/audit.service");
 const phase2_settings_repository_1 = require("./phase2-settings.repository");
 const discovery_permission_guard_1 = require("../rbac/discovery-permission.guard");
 const discovery_permissions_1 = require("../rbac/discovery-permissions");
+const safe_error_message_1 = require("../../common/errors/safe-error-message");
 let SettingsController = class SettingsController {
     constructor(settings, audit, requestContext) {
         this.settings = settings;
@@ -40,7 +41,7 @@ let SettingsController = class SettingsController {
             return { status: true, settings: await this.settings.get(this.resolveSchema()) };
         }
         catch (error) {
-            return { status: false, message: 'Failed to load settings', error: error?.message ?? String(error) };
+            return { status: false, message: 'Failed to load settings', error: (0, safe_error_message_1.safeErrorMessage)(error) };
         }
     }
     async update(body, req) {

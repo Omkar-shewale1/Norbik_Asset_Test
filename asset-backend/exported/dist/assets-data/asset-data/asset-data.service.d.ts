@@ -69,15 +69,21 @@ export declare class AssetDataService {
     constructor(assetDataRepository: Repository<AssetDatum>, dataSource: DataSource, assetFieldCategoryRepository: Repository<AssetFieldCategory>, assetCategoryRepository: Repository<AssetCategory>, orgStatRepository: Repository<OrgStat>, assetMappingRepository: Repository<AssetMappingRepository>, stockRepository: Repository<Stock>, userRepository: Repository<User>, assetStockSerialsRepository: Repository<AssetStockSerials>, assetStockViewRepo: Repository<AssetStockSerialsView>, assetProcurementItemRepo: Repository<AssetProcurementItem>, locationBranchMappingRepo: Repository<LocationBranchMapping>, qrCodeSettingRepo: Repository<QrCodeSetting>, branchRepository: Repository<Branch>, assetItemRepository: Repository<AssetItem>, subCategoryRepository: Repository<AssetSubcategory>, departmentRepository: Repository<Department>, locationRepository: Repository<Locations>, AssetOwnershipRepository: Repository<AssetOwnershipStatus>, assetWorkingStatusRepository: Repository<AssetWorkingStatus>, modelRepository: Repository<Models>, manufacturerRepository: Repository<Manufacturer>, itemManufacturerRepository: Repository<ItemManufacturer>, assetCostCenterRepo: Repository<AssetCostCenter>, assetsProjectRepo: Repository<AssetsProject>, AssetWarrantyDetailsRepository: Repository<AssetWarrantyDetailsRepository>, locationBranchMappingRepository: Repository<LocationBranchMapping>, AssetProcurement: Repository<AssetProcurement>, depViewService: DepreciationViewService, notificationHelper: NotificationHelper, stockSummaryRefresh: StockSummaryRefreshService, dropdownCache: DropdownCacheService);
     private resolveManufacturer;
     private resolveModel;
+    findDuplicateAsset(assetItemId: number, title: string): Promise<{
+        asset_id: number;
+        has_stock: boolean;
+    } | null>;
     addAsset(createAssetDatumDto: CreateAssetDatumDto, organizationId: number, userId: number, schema?: string): Promise<{
         status: string;
         message: string;
         data: any;
         error?: undefined;
+        httpStatus?: undefined;
     } | {
         status: string;
         message: string;
-        error: any;
+        error: string;
+        httpStatus: number;
         data?: undefined;
     }>;
     bulkAddAssets(createAssetDatumDtos: CreateAssetDatumDto[], organizationId: number, userId: any): Promise<{
@@ -93,7 +99,7 @@ export declare class AssetDataService {
     } | {
         status: string;
         message: string;
-        error: any;
+        error: string;
         data?: undefined;
     }>;
     getManufacturerDropdown(itemType?: ItemType, assetItemId?: number): Promise<{
@@ -103,7 +109,10 @@ export declare class AssetDataService {
     }>;
     getModelByManufacturer(manufacturer_id?: number): Promise<Models[]>;
     filterAssets(filters: any, branchIds?: number[]): Promise<{
-        assets: any[];
+        assets: {
+            value: string;
+            label: string;
+        }[];
         users: {
             value: number;
             label: string;
@@ -132,6 +141,7 @@ export declare class AssetDataService {
             stock_id: any;
             system_code: any;
         }[];
+        unprintableSerialCount: number;
     }>;
     getFilters(branchIds?: number[]): Promise<{
         users: {

@@ -10,6 +10,7 @@
       "ignoreBuildErrors": true,
       "tsconfigPath": "tsconfig.json"
     },
+    "typedRoutes": false,
     "distDir": ".next",
     "cleanDistDir": true,
     "assetPrefix": "",
@@ -23,7 +24,7 @@
       "jsx",
       "js"
     ],
-    "poweredByHeader": true,
+    "poweredByHeader": false,
     "compress": true,
     "images": {
       "deviceSizes": [
@@ -55,6 +56,7 @@
       "formats": [
         "image/webp"
       ],
+      "maximumResponseBody": 50000000,
       "dangerouslyAllowSVG": false,
       "contentSecurityPolicy": "script-src 'none'; frame-src 'none'; sandbox;",
       "contentDispositionType": "attachment",
@@ -86,7 +88,14 @@
       "keepAlive": true
     },
     "logging": {},
-    "compiler": {},
+    "compiler": {
+      "removeConsole": {
+        "exclude": [
+          "error",
+          "warn"
+        ]
+      }
+    },
     "expireTime": 31536000,
     "staticPageGenerationTimeout": 60,
     "modularizeImports": {
@@ -97,10 +106,9 @@
         "transform": "lodash/{{member}}"
       }
     },
-    "outputFileTracingRoot": "D:\\Asset-Dhanshree-Work\\Asset-new-theme-ui",
+    "outputFileTracingRoot": "D:\\Sangam\\Asset\\Asset-new-theme-ui",
     "experimental": {
       "useSkewCookie": false,
-      "nodeMiddleware": false,
       "cacheLife": {
         "default": {
           "stale": 300,
@@ -108,7 +116,7 @@
           "expire": 4294967294
         },
         "seconds": {
-          "stale": 0,
+          "stale": 30,
           "revalidate": 1,
           "expire": 60
         },
@@ -148,6 +156,7 @@
       "linkNoTouchStart": false,
       "caseSensitiveRoutes": false,
       "clientSegmentCache": false,
+      "clientParamParsing": false,
       "dynamicOnHover": false,
       "preloadEntriesOnStart": true,
       "clientRouterFilter": true,
@@ -176,7 +185,6 @@
       "swcTraceProfiling": false,
       "forceSwcTransforms": false,
       "largePageDataBytes": 128000,
-      "typedRoutes": false,
       "typedEnv": false,
       "parallelServerCompiles": false,
       "parallelServerBuildTraces": false,
@@ -195,15 +203,14 @@
       "serverComponentsHmrCache": true,
       "staticGenerationMaxConcurrency": 8,
       "staticGenerationMinPagesPerWorker": 25,
-      "dynamicIO": false,
+      "cacheComponents": false,
       "inlineCss": false,
       "useCache": false,
       "globalNotFound": false,
-      "devtoolNewPanelUI": false,
-      "devtoolSegmentExplorer": false,
+      "devtoolSegmentExplorer": true,
       "browserDebugInfoInTerminal": false,
       "optimizeRouterScrolling": false,
-      "strictNextHead": true,
+      "middlewareClientMaxBodySize": 10485760,
       "optimizePackageImports": [
         "lucide-react",
         "date-fns",
@@ -284,14 +291,14 @@
       "trustHostHeader": false,
       "isExperimentalCompile": false
     },
-    "htmlLimitedBots": "Mediapartners-Google|Chrome-Lighthouse|Slurp|DuckDuckBot|baiduspider|yandex|sogou|bitlybot|tumblr|vkShare|quora link preview|redditbot|ia_archiver|Bingbot|BingPreview|applebot|facebookexternalhit|facebookcatalog|Twitterbot|LinkedInBot|Slackbot|Discordbot|WhatsApp|SkypeUriPreview|Yeti",
+    "htmlLimitedBots": "[\\w-]+-Google|Google-[\\w-]+|Chrome-Lighthouse|Slurp|DuckDuckBot|baiduspider|yandex|sogou|bitlybot|tumblr|vkShare|quora link preview|redditbot|ia_archiver|Bingbot|BingPreview|applebot|facebookexternalhit|facebookcatalog|Twitterbot|LinkedInBot|Slackbot|Discordbot|WhatsApp|SkypeUriPreview|Yeti|googleweblight",
     "bundlePagesRouterDependencies": false,
     "configFileName": "next.config.ts",
     "turbopack": {
-      "root": "D:\\Asset-Dhanshree-Work\\Asset-new-theme-ui"
+      "root": "D:\\Sangam\\Asset\\Asset-new-theme-ui"
     }
   },
-  "appDir": "D:\\Asset-Dhanshree-Work\\Asset-new-theme-ui",
+  "appDir": "D:\\Sangam\\Asset\\Asset-new-theme-ui",
   "relativeAppDir": "",
   "files": [
     ".next\\routes-manifest.json",

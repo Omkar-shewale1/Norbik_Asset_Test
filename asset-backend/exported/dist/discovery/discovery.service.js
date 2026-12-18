@@ -34,6 +34,7 @@ const ssdp_scanner_1 = require("./scanners/ssdp.scanner");
 const device_repository_1 = require("./store/device.repository");
 const merge_util_1 = require("./store/merge.util");
 const redis_service_1 = require("../common/redis/redis.service");
+const safe_error_message_1 = require("../common/errors/safe-error-message");
 const SCAN_LOCK_TTL_SECONDS = 60 * 60;
 const WEB_ENRICH_PORTS = new Set([
     80, 443, 8080, 8000, 81, 88, 8081, 7001, 9000, 8443,
@@ -204,7 +205,7 @@ let DiscoveryService = DiscoveryService_1 = class DiscoveryService {
             return {
                 status: false,
                 message: 'Discovery scan failed',
-                error: err?.message ?? String(err),
+                error: (0, safe_error_message_1.safeErrorMessage)(err),
             };
         }
         finally {

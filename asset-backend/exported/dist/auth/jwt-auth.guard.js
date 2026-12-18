@@ -56,8 +56,11 @@ const cookie_1 = require("cookie");
 const jose_1 = require("jose");
 const cookie_config_1 = require("../common/config/cookie.config");
 const crypto_utils_1 = require("../common/encryption_decryption/crypto-utils");
+const security_logger_1 = require("../common/logging/security-logger");
 const session_binding_1 = require("../common/session/session-binding");
 const session_context_1 = require("../common/session/session-context");
+const socket_revoke_1 = require("../common/session/socket-revoke");
+const session_lifetime_1 = require("../common/session/session-lifetime");
 const register_user_login_entity_1 = require("../organization_register/entities/register-user-login.entity");
 const sessions_entity_1 = require("../organizational-profile/public_schema_entity/sessions.entity");
 const user_repository_1 = require("../user/user.repository");
@@ -65,6 +68,11 @@ const typeorm_2 = require("typeorm");
 const auth_service_1 = require("./auth.service");
 const token_service_1 = require("./token.service");
 exports.SESSION_FP_HEADER = 'x-session-fp';
+const FORCED_CHANGE_ALLOWED_PATHS = ['/auth/me', '/auth/change-password', '/auth/logout', '/auth/logout-all', '/auth/check-session', '/auth/clear-cookies'];
+const isForcedChangeAllowedPath = (request) => {
+    const path = (request.originalUrl || request.url || '').split('?')[0].replace(/\/+$/, '');
+    return FORCED_CHANGE_ALLOWED_PATHS.some(allowed => path === allowed || path.endsWith(allowed));
+};
 let JwtAuthGuard = class JwtAuthGuard {
     constructor(reflector, jwtService, tokenService, authService, userRepository, sessionRepository, registerUserLogin) {
         this.reflector = reflector;
@@ -129,7 +137,16 @@ let JwtAuthGuard = class JwtAuthGuard {
                 logout_at: new Date(),
                 force_logout: false,
             });
+            (0, socket_revoke_1.revokeSockets)({ sessionId: session.session_id });
             return reject('You have been logged out by admin.', true);
+        }
+        if ((0, session_lifetime_1.isSessionPastAbsoluteMax)(session.login_at, session.remember_me)) {
+            await this.revokeSession(session.session_id);
+            console.warn('[Security] session absolute lifetime exceeded', {
+                user_id: numericUserId,
+                session_id: session.session_id,
+            });
+            return reject('Your session has expired. Please sign in again.', true);
         }
         const tabFingerprint = request.headers[exports.SESSION_FP_HEADER];
         if (typeof tabFingerprint === 'string' &&
@@ -147,6 +164,9 @@ let JwtAuthGuard = class JwtAuthGuard {
         });
         if (!user || !user.is_active)
             return reject('User is inactive', true);
+        if (user.force_password_change === true && !isForcedChangeAllowedPath(request)) {
+            throw new common_1.ForbiddenException({ message: 'Password change required', passwordChangeRequired: true });
+        }
         if (!accessToken) {
             return reject('Access token missing', !refreshToken);
         }
@@ -175,23 +195,37 @@ let JwtAuthGuard = class JwtAuthGuard {
             return reject(message, true);
         }
         const refreshInner = await this.readRefreshInner(refreshToken);
-        if (refreshInner &&
-            (refreshInner.userId !== numericUserId ||
-                (refreshInner.sid !== undefined && refreshInner.sid !== sessionId))) {
+        if (!refreshInner)
+            return reject('Invalid session', true);
+        if (refreshInner.userId !== numericUserId ||
+            (refreshInner.sid !== undefined && refreshInner.sid !== sessionId)) {
             return reject('Invalid session', true);
         }
         try {
             const stored = (0, session_context_1.parseRefreshHashes)(session.refresh_token);
             const presented = (0, session_binding_1.hashRefreshToken)(refreshToken);
+            const verdict = (0, session_lifetime_1.classifyRefresh)(stored, presented, Date.now());
             let matches = false;
             let withinGrace = false;
-            if (stored.current) {
-                matches = stored.current === presented;
-                withinGrace =
-                    !matches &&
-                        !!stored.previous &&
-                        stored.previous === presented &&
-                        Date.now() - (stored.rotatedAt ?? 0) < 60_000;
+            if (verdict === 'current') {
+                matches = true;
+            }
+            else if (verdict === 'grace') {
+                withinGrace = true;
+            }
+            else if (verdict === 'reuse') {
+                if (refreshInner.sid === sessionId) {
+                    await this.revokeSession(sessionId);
+                    security_logger_1.SecurityLogger.log('asset-backend', 'AUTH_REFRESH_REUSE', 'critical', {
+                        userId: numericUserId,
+                        ip: request.ip,
+                        route: request.originalUrl || request.url,
+                        method: request.method,
+                        status: 401,
+                        reason: 'refresh token reuse detected',
+                    });
+                }
+                return reject('Invalid session', true);
             }
             else {
                 const fullUserLegacy = await this.userRepository.findOne({
@@ -220,9 +254,15 @@ let JwtAuthGuard = class JwtAuthGuard {
                 request.user = refreshDecoded;
                 return this.finish(request, response, session, claims, reject);
             }
-            const standardRefreshMs = this.parseDurationToMs(process.env.JWT_REFRESH_EXPIRATION ?? '45m');
-            const tokenLifespanMs = (refreshDecoded.exp - refreshDecoded.iat) * 1000;
-            const wasRememberMe = tokenLifespanMs > standardRefreshMs;
+            let wasRememberMe;
+            if (typeof session.remember_me === 'boolean') {
+                wasRememberMe = session.remember_me;
+            }
+            else {
+                const standardRefreshMs = this.parseDurationToMs(process.env.JWT_REFRESH_EXPIRATION ?? '45m');
+                const tokenLifespanMs = (refreshDecoded.exp - refreshDecoded.iat) * 1000;
+                wasRememberMe = tokenLifespanMs > standardRefreshMs;
+            }
             const accessExpiry = wasRememberMe
                 ? (process.env.JWT_ACCESS_EXPIRATION_REMEMBER ?? process.env.JWT_ACCESS_EXPIRATION)
                 : process.env.JWT_ACCESS_EXPIRATION;
@@ -233,13 +273,29 @@ let JwtAuthGuard = class JwtAuthGuard {
                 sessionId,
                 organizationId: fullUser.organization?.organization_id,
             });
-            await this.sessionRepository.update(sessionId, {
-                refresh_token: (0, session_context_1.serialiseRefreshHashes)({
-                    current: (0, session_binding_1.hashRefreshToken)(tokens.refreshToken),
-                    previous: presented,
-                    rotatedAt: Date.now(),
-                }),
+            const nextHashes = (0, session_context_1.serialiseRefreshHashes)({
+                current: (0, session_binding_1.hashRefreshToken)(tokens.refreshToken),
+                previous: presented,
+                rotatedAt: Date.now(),
             });
+            if (verdict === 'current') {
+                const cas = await this.sessionRepository
+                    .createQueryBuilder()
+                    .update(sessions_entity_1.Session)
+                    .set({ refresh_token: nextHashes })
+                    .where('session_id = :sid AND refresh_token = :old', {
+                    sid: sessionId,
+                    old: session.refresh_token,
+                })
+                    .execute();
+                if (!cas.affected) {
+                    request.user = refreshDecoded;
+                    return this.finish(request, response, session, claims, reject);
+                }
+            }
+            else {
+                await this.sessionRepository.update(sessionId, { refresh_token: nextHashes });
+            }
             const cookieOpts = (0, cookie_config_1.authCookieOptions)(wasRememberMe ? { maxAge: (0, cookie_config_1.getRememberMeMaxAgeMs)() } : {});
             response.cookie('jwtToken', tokens.accessToken, cookieOpts);
             response.cookie('jwt_refresh_token', tokens.refreshToken, cookieOpts);
@@ -283,6 +339,15 @@ let JwtAuthGuard = class JwtAuthGuard {
         void response;
         request.__jwtAuthPassed = true;
         return true;
+    }
+    async revokeSession(sessionId) {
+        await this.sessionRepository.update(sessionId, {
+            is_active: false,
+            logout_at: new Date(),
+            refresh_token: null,
+        });
+        (0, session_context_1.invalidateTenantUserContext)(sessionId);
+        (0, socket_revoke_1.revokeSockets)({ sessionId });
     }
     async readRefreshInner(refreshToken) {
         try {

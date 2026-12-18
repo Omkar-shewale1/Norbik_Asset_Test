@@ -71,9 +71,9 @@ export declare class OrganizationalProfileController {
         };
     }>;
     getCounts(req: any): Promise<any>;
-    getDashboardCounts(): Promise<any>;
-    fetchDepartmentWiseCounts(): Promise<any>;
-    fetchStatusWiseCounts(): Promise<any>;
+    getDashboardCounts(req: any): Promise<any>;
+    fetchDepartmentWiseCounts(req: any): Promise<any>;
+    fetchStatusWiseCounts(req: any): Promise<any>;
     fetchSingleVendorsData(body: {
         vendor_id: number;
     }, res: Response): Promise<Response<any, Record<string, any>>>;
@@ -146,7 +146,7 @@ export declare class OrganizationalProfileController {
         data: {
             mapping_id: any;
             asset_id: any;
-            asset_name: any;
+            asset_name: string;
             asset_stocks_unique_id: any;
             stock_id: any;
             main_category_name: any;
@@ -188,9 +188,9 @@ export declare class OrganizationalProfileController {
     } | {
         success: boolean;
         message: string;
-        error: any;
+        error: string;
     }>;
-    exportMyAssetsToExcel(res: Response, dto: ListViewDto): Promise<Response<any, Record<string, any>>>;
+    exportMyAssetsToExcel(res: Response, dto: ListViewDto, req: any): Promise<Response<any, Record<string, any>>>;
     saveAssetIdSettings(payload: any, req: any): Promise<{
         success: boolean;
         message: string;
@@ -323,6 +323,12 @@ export declare class OrganizationalProfileController {
     checkRestrictions(req: any, body: {
         featureId: number;
     }, res: Response): Promise<Response<any, Record<string, any>>>;
+    getBillingOrgLimitationsFromSession(req: any, res: Response): Promise<Response<any, Record<string, any>>>;
+    checkBillingRestrictionByFeatureFromSession(req: any, body: {
+        featureId: number;
+    }, res: Response): Promise<Response<any, Record<string, any>>>;
+    getBillingOrgSubscriptionDetailsFromSession(req: any, res: Response): Promise<Response<any, Record<string, any>>>;
+    getBillingAssetRestrictionsFromSession(req: any, res: Response): Promise<Response<any, Record<string, any>>>;
     getAllOrgBranches(dto: ListViewDto, req: any): Promise<unknown>;
     editOrgBranchById(body: any, req: Request): Promise<{
         statusCode: HttpStatus;
@@ -382,11 +388,11 @@ export declare class OrganizationalProfileController {
     } | {
         statusCode: number;
         message: string;
-        error: any;
+        error: string;
         data?: undefined;
     }>;
     downloadBranchImportTemplate(req: Request, res: Response): Promise<void>;
-    exportOrganizationBranches(res: Response, dto: ListViewDto): Promise<void>;
+    exportOrganizationBranches(res: Response, dto: ListViewDto, req: any): Promise<void>;
     getOrganizationBranchesForDropdown(req: any): Promise<{
         status: boolean;
         message: string;
@@ -401,7 +407,7 @@ export declare class OrganizationalProfileController {
     } | {
         status: boolean;
         message: string;
-        error: any;
+        error: string;
         data?: undefined;
     }>;
     getLocationTypeOptions(type?: 'occupancy' | 'location'): Promise<{
@@ -424,11 +430,11 @@ export declare class OrganizationalProfileController {
     getOrganizationUsers(dto: ListViewDto, req: any): Promise<unknown>;
     fetchSingleUsersData(body: {
         user_id: number;
-    }, res: Response): Promise<Response<any, Record<string, any>>>;
+    }, res: Response, req: any): Promise<Response<any, Record<string, any>>>;
     fetchSingleUsersProfile(body: {
         user_id: number;
-    }, res: Response): Promise<Response<any, Record<string, any>>>;
-    fetchAllUsers(branch_id: number, department_id?: number): Promise<any>;
+    }, res: Response, req: any): Promise<Response<any, Record<string, any>>>;
+    fetchAllUsers(branch_id: number, department_id?: number, req?: any): Promise<any>;
     uploadUserProfileImage(file: Express.Multer.File, res: Response): Promise<Response<any, Record<string, any>>>;
     createNewUser(payload: any, req: any): Promise<{
         status: HttpStatus;
@@ -457,7 +463,7 @@ export declare class OrganizationalProfileController {
         message: string;
     }>;
     deleteUserManagementData(body: any, req: any, res: any): Promise<any>;
-    exportUsersToExcel(res: Response, dto: ListViewDto): Promise<void>;
+    exportUsersToExcel(res: Response, dto: ListViewDto, req: any): Promise<void>;
     resetPasswordByAdmin(userId: number, req: any): Promise<{
         status: HttpStatus;
         message: string;
@@ -487,7 +493,7 @@ export declare class OrganizationalProfileController {
         message: string;
         data: any;
     }>;
-    sidebarCount(): Promise<{
+    sidebarCount(req: any): Promise<{
         totalPending: number;
         breakdown: {
             transfer: number;

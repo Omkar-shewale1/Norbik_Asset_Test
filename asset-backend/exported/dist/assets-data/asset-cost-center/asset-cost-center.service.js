@@ -59,9 +59,11 @@ const organizational_user_entity_1 = require("../../organizational-profile/entit
 const cache_service_helper_1 = require("../../utils/cache-service-helper");
 const typeorm_2 = require("typeorm");
 const XlsxPopulate = __importStar(require("xlsx-populate"));
+const excel_export_formatting_1 = require("../../common/excel/excel-export-formatting");
 const asset_stock_serials_entity_1 = require("../stocks/entities/asset_stock_serials.entity");
 const cost_center_asset_counts_view_1 = require("./cost-center-asset-counts.view");
 const asset_cost_center_entity_1 = require("./entities/asset-cost-center.entity");
+const safe_error_message_1 = require("../../common/errors/safe-error-message");
 let AssetCostCenterService = class AssetCostCenterService {
     constructor(assetCostCenterRepo, departmentRepo, assetStockSerialsRepository, assetMappingRepository, userRepository, notificationHelper, redisService, dropdownCache) {
         this.assetCostCenterRepo = assetCostCenterRepo;
@@ -296,7 +298,7 @@ let AssetCostCenterService = class AssetCostCenterService {
                 is_active: 'cost_center.is_active',
                 created_at: 'cost_center.created_at',
                 department_name: 'department.department_name',
-                asset_count: 'cc_counts.asset_count',
+                asset_count: 'COALESCE(cc_counts.asset_count, 0)',
             };
             const idColumn = 'cost_center_id';
             const idDbColumn = 'cost_center.cost_center_id';
@@ -310,6 +312,8 @@ let AssetCostCenterService = class AssetCostCenterService {
                 const mergedRows = result.entities.map((item, i) => ({
                     ...item,
                     asset_count: Number(result.raw[i]?.asset_count || 0),
+                    canDelete: Number(result.raw[i]?.asset_count || 0) === 0,
+                    canDeactivate: Number(result.raw[i]?.asset_count || 0) === 0,
                     department_name: result.raw[i]?.department_name ??
                         item?.department_info?.department_name ??
                         null,
@@ -367,6 +371,8 @@ let AssetCostCenterService = class AssetCostCenterService {
             const mergedRows = result.entities.map((item, i) => ({
                 ...item,
                 asset_count: Number(result.raw[i]?.asset_count || 0),
+                canDelete: Number(result.raw[i]?.asset_count || 0) === 0,
+                canDeactivate: Number(result.raw[i]?.asset_count || 0) === 0,
                 department_name: result.raw[i]?.department_name ??
                     item?.department_info?.department_name ??
                     null,
@@ -445,7 +451,7 @@ let AssetCostCenterService = class AssetCostCenterService {
                 };
             }
             catch (error) {
-                throw new common_1.BadRequestException(`Error fetching dropdown cost centers: ${error.message}`);
+                throw new common_1.BadRequestException(`Error fetching dropdown cost centers: ${(0, safe_error_message_1.safeErrorMessage)(error)}`);
             }
         });
     }
@@ -604,7 +610,7 @@ let AssetCostCenterService = class AssetCostCenterService {
             return {
                 status: 500,
                 success: false,
-                message: error?.message || 'Failed to create cost center',
+                message: (0, safe_error_message_1.safeErrorMessage)(error, 'Failed to create cost center'),
                 data: null,
             };
         }
@@ -896,6 +902,20 @@ let AssetCostCenterService = class AssetCostCenterService {
             details: results,
         };
     }
+    async getCostCenterIdsInUseUnscoped(ids) {
+        const list = (ids || []).map((id) => Number(id)).filter((id) => Number.isFinite(id));
+        if (list.length === 0)
+            return new Set();
+        const rows = await this.assetStockSerialsRepository
+            .createQueryBuilder('serial')
+            .select('serial.cost_center_id', 'cost_center_id')
+            .where('serial.cost_center_id IN (:...ids)', { ids: list })
+            .andWhere('serial.is_deleted = 0')
+            .andWhere('serial.is_active = 1')
+            .groupBy('serial.cost_center_id')
+            .getRawMany();
+        return new Set(rows.map((r) => Number(r.cost_center_id)));
+    }
     async deleteCostCenters(dto) {
         const idsToDelete = await this.resolveBulkSelectionIds(dto);
         if (!idsToDelete || idsToDelete.length === 0) {
@@ -908,8 +928,16 @@ let AssetCostCenterService = class AssetCostCenterService {
         }
         const deletedCostCenters = [];
         const failedCostCenters = [];
+        const inUseCostCenters = await this.getCostCenterIdsInUseUnscoped(idsToDelete);
         for (const cost_center_id of idsToDelete) {
             try {
+                if (inUseCostCenters.has(Number(cost_center_id))) {
+                    failedCostCenters.push({
+                        cost_center_id,
+                        message: 'Cost center is in use and cannot be deleted (it may be used in other branches).',
+                    });
+                    continue;
+                }
                 const existingCostCenter = await this.assetCostCenterRepo.findOne({
                     where: { cost_center_id },
                 });
@@ -987,10 +1015,23 @@ let AssetCostCenterService = class AssetCostCenterService {
               AND serial.is_deleted = 0
               AND serial.is_active = 1
             `), 'asset_count');
-            if (sort && sort.length > 0) {
-                sort.forEach((s) => {
-                    qb.addOrderBy(`asset_cost_centers.${s.column}`, s.order?.toUpperCase() === 'DESC' ? 'DESC' : 'ASC');
+            const exportSortMap = {
+                cost_center_id: 'asset_cost_centers.cost_center_id',
+                cost_center_name: 'asset_cost_centers.cost_center_name',
+                cost_center_code: 'asset_cost_centers.cost_center_code',
+                cost_center_contact_person: 'asset_cost_centers.cost_center_contact_person',
+                cost_center_email: 'asset_cost_centers.cost_center_email',
+                is_active: 'asset_cost_centers.is_active',
+                created_at: 'asset_cost_centers.created_at',
+                department_name: 'department.department_name',
+                asset_count: 'asset_count',
+            };
+            const exportSorts = (sort || []).filter((s) => s?.column && exportSortMap[s.column]);
+            if (exportSorts.length > 0) {
+                exportSorts.forEach((s) => {
+                    qb.addOrderBy(exportSortMap[s.column], (0, keyset_pagination_1.statusSortOrder)(exportSortMap[s.column], s.order?.toUpperCase() === 'DESC' ? 'DESC' : 'ASC'), s.order?.toUpperCase() === 'DESC' ? 'NULLS LAST' : 'NULLS FIRST');
                 });
+                qb.addOrderBy('asset_cost_centers.cost_center_id', exportSorts[0].order?.toUpperCase() === 'DESC' ? 'DESC' : 'ASC');
             }
             else {
                 qb.orderBy('asset_cost_centers.cost_center_id', 'DESC');
@@ -1024,11 +1065,12 @@ let AssetCostCenterService = class AssetCostCenterService {
             headers.forEach((_, i) => {
                 sheet.column(i + 1).width(headers[i].length + 12);
             });
+            (0, excel_export_formatting_1.formatExcelTable)(sheet);
             return await workbook.outputAsync();
         }
         catch (error) {
             console.error('Export Error:', error);
-            throw new common_1.BadRequestException(error.message);
+            throw new common_1.BadRequestException((0, safe_error_message_1.safeErrorMessage)(error));
         }
     }
     async generateCostCenterTemplate() {

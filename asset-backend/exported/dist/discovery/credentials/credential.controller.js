@@ -23,6 +23,7 @@ const jobs_service_1 = require("../jobs/jobs.service");
 const credential_service_1 = require("./credential.service");
 const discovery_permission_guard_1 = require("../rbac/discovery-permission.guard");
 const discovery_permissions_1 = require("../rbac/discovery-permissions");
+const safe_error_message_1 = require("../../common/errors/safe-error-message");
 let CredentialController = class CredentialController {
     constructor(credentials, jobs, audit, requestContext) {
         this.credentials = credentials;
@@ -43,7 +44,7 @@ let CredentialController = class CredentialController {
             return { status: true, credentials: await this.credentials.list(schema) };
         }
         catch (error) {
-            return { status: false, message: 'Failed to list credentials', error: error?.message ?? String(error), credentials: [] };
+            return { status: false, message: 'Failed to list credentials', error: (0, safe_error_message_1.safeErrorMessage)(error), credentials: [] };
         }
     }
     async create(body, req) {

@@ -26,6 +26,7 @@ const device_repository_1 = require("../store/device.repository");
 const endpoint_repository_1 = require("./endpoint.repository");
 const discovery_permission_guard_1 = require("../rbac/discovery-permission.guard");
 const discovery_permissions_1 = require("../rbac/discovery-permissions");
+const safe_error_message_1 = require("../../common/errors/safe-error-message");
 const SERVICE_NAME_RE = /^[A-Za-z0-9_.\-$ ]{1,256}$/;
 const TARGET_RE = /^[A-Za-z0-9.\-:_]{1,253}$/;
 const LOG_NAME_RE = /^[A-Za-z0-9 _\-\/]{1,128}$/;
@@ -57,7 +58,7 @@ let EndpointController = class EndpointController {
             return { status: true, services, collectedAt: services[0]?.collectedAt ?? null };
         }
         catch (error) {
-            return { status: false, message: 'Failed to list services', error: error?.message ?? String(error), services: [] };
+            return { status: false, message: 'Failed to list services', error: (0, safe_error_message_1.safeErrorMessage)(error), services: [] };
         }
     }
     async refreshServices(id, req) {
@@ -93,7 +94,7 @@ let EndpointController = class EndpointController {
             return { status: true, events };
         }
         catch (error) {
-            return { status: false, message: 'Failed to list events', error: error?.message ?? String(error), events: [] };
+            return { status: false, message: 'Failed to list events', error: (0, safe_error_message_1.safeErrorMessage)(error), events: [] };
         }
     }
     async collectEvents(id, body, req) {
@@ -118,7 +119,7 @@ let EndpointController = class EndpointController {
             return { status: true, samples };
         }
         catch (error) {
-            return { status: false, message: 'Failed to list performance samples', error: error?.message ?? String(error), samples: [] };
+            return { status: false, message: 'Failed to list performance samples', error: (0, safe_error_message_1.safeErrorMessage)(error), samples: [] };
         }
     }
     async samplePerf(id, body, req) {
@@ -138,7 +139,7 @@ let EndpointController = class EndpointController {
             return { status: true, runs };
         }
         catch (error) {
-            return { status: false, message: 'Failed to list diagnostic runs', error: error?.message ?? String(error), runs: [] };
+            return { status: false, message: 'Failed to list diagnostic runs', error: (0, safe_error_message_1.safeErrorMessage)(error), runs: [] };
         }
     }
     async runNetDiag(id, body, req) {

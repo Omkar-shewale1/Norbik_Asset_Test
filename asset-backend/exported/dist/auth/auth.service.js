@@ -48,7 +48,11 @@ Object.defineProperty(exports, "__esModule", { value: true });
 exports.AuthService = void 0;
 const common_1 = require("@nestjs/common");
 const typeorm_1 = require("@nestjs/typeorm");
+const crypto_1 = require("crypto");
 const bcrypt = __importStar(require("bcrypt"));
+const login_attempts_service_1 = require("./login-attempts.service");
+const security_logger_1 = require("../common/logging/security-logger");
+const DUMMY_BCRYPT_HASH = '$2b$10$CwTycUXWue0Thq9StjUM0uJ8b1q5M5t5V6b5M5t5V6b5M5t5V6b5O';
 const fs = __importStar(require("fs"));
 const path = __importStar(require("path"));
 const config_repository_1 = require("../config/config.repository");
@@ -75,11 +79,13 @@ const mail_config_service_1 = require("../common/mail/mail-config.service");
 const token_service_1 = require("./token.service");
 const session_binding_1 = require("../common/session/session-binding");
 const session_context_1 = require("../common/session/session-context");
+const socket_revoke_1 = require("../common/session/socket-revoke");
 const password_reset_token_1 = require("../common/session/password-reset-token");
 const cookie_namespace_1 = require("../common/session/cookie-namespace");
 const special_permission_1 = require("../common/session/special-permission");
+const safe_error_message_1 = require("../common/errors/safe-error-message");
 let AuthService = class AuthService {
-    constructor(tokenService, redisService, mailConfigService, mailService, orgProfileService, assetItemsService, notificationHelper, userRepository, configRepository, sessionRepository, registerserRepository, organizationalProfileRepo, userRepo, casbinRuleRepo, policyBuilderService) {
+    constructor(tokenService, redisService, mailConfigService, mailService, orgProfileService, assetItemsService, notificationHelper, userRepository, configRepository, sessionRepository, registerserRepository, organizationalProfileRepo, userRepo, casbinRuleRepo, policyBuilderService, loginAttempts) {
         this.tokenService = tokenService;
         this.redisService = redisService;
         this.mailConfigService = mailConfigService;
@@ -95,14 +101,25 @@ let AuthService = class AuthService {
         this.userRepo = userRepo;
         this.casbinRuleRepo = casbinRuleRepo;
         this.policyBuilderService = policyBuilderService;
+        this.loginAttempts = loginAttempts;
     }
     async validateUser(loginDto, response, req) {
         const { email, password, rememberMe } = loginDto;
         const sanitizedIdentifier = email?.trim() || '';
-        console.log('loginDto loginDto', { loginDto });
         try {
+            await this.loginAttempts.assertNotLocked(sanitizedIdentifier);
             const user = await this.userRepository.findUserWithMobileNumber(sanitizedIdentifier);
-            if (!user) {
+            if (!user || !user.password || typeof user.password !== 'string' || !user.password.trim()) {
+                await bcrypt.compare(password ?? '', DUMMY_BCRYPT_HASH);
+                await this.loginAttempts.recordFailure(sanitizedIdentifier);
+                throw new common_1.UnauthorizedException({
+                    message: 'Invalid email or password',
+                    statusCode: 401,
+                });
+            }
+            const isPasswordValid = await this.userRepository.validatePassword(password, user.password);
+            if (!isPasswordValid) {
+                await this.loginAttempts.recordFailure(sanitizedIdentifier);
                 throw new common_1.UnauthorizedException({
                     message: 'Invalid email or password',
                     statusCode: 401,
@@ -114,21 +131,7 @@ let AuthService = class AuthService {
                     statusCode: 401,
                 });
             }
-            if (!user.password || typeof user.password !== 'string' || !user.password.trim()) {
-                throw new common_1.UnauthorizedException({
-                    message: user.invite_status === register_user_login_entity_1.InviteStatus.INVITED
-                        ? 'Your account has been invited. Please set your password using the invitation link sent to your email.'
-                        : 'Password is not set for this account. Please contact your administrator.',
-                    statusCode: 401,
-                });
-            }
-            const isPasswordValid = await this.userRepository.validatePassword(password, user.password);
-            if (!isPasswordValid) {
-                throw new common_1.UnauthorizedException({
-                    message: 'Invalid email or password',
-                    statusCode: 401,
-                });
-            }
+            await this.loginAttempts.clear(sanitizedIdentifier);
             await this.userRepository.update(user.user_id, {
                 last_login_at: new Date(),
             });
@@ -197,7 +200,7 @@ let AuthService = class AuthService {
             WHERE user_id = $1`, [result[0].user_id]);
             await this.redisService.delByPatternInTenant(organizationSchema, 'organization-users:*');
             const branchAccessArray = branch_access || [];
-            const policyData = await this.policyBuilderService.getPoliciesByRole(role_id.toString());
+            const policyData = await this.policyBuilderService.getPoliciesByRole(role_id.toString(), organizationSchema);
             const sidebarUser = await this.userRepo.findOne({
                 where: { register_user_login_id: user.user_id },
                 select: ['sidebarprefs', 'favorites_sidebar_menu', 'theme_preferences'],
@@ -217,7 +220,7 @@ let AuthService = class AuthService {
             const rawSidebarMenus = await this.assetItemsService.getSidebarMenuOption();
             const barcodeandqrcodepref = await this.orgProfileService.getBarcodeQrSettings('Global');
             if (is_compulsary === true) {
-                const otp = Math.floor(100000 + Math.random() * 900000).toString();
+                const otp = (0, crypto_1.randomInt)(100000, 1000000).toString();
                 const otpExpiry = new Date();
                 otpExpiry.setMinutes(otpExpiry.getMinutes() + 5);
                 await this.userRepository.update(user.user_id, {
@@ -316,6 +319,7 @@ let AuthService = class AuthService {
             last_seen: new Date(),
             is_active: true,
             refresh_token: (0, session_binding_1.hashRefreshToken)(tokens.refreshToken),
+            remember_me: rememberMe,
         });
         console.log('✅ Session saved');
         const permissions = policyData || {};
@@ -375,7 +379,8 @@ let AuthService = class AuthService {
         if (!user || user.is_active !== 1)
             throw new common_1.UnauthorizedException('User is inactive');
         if (!/^\d{6}$/.test(String(otp || '')) || !user.otp || String(user.otp) !== String(otp)) {
-            const attempts = await this.redisService.incr(attemptsKey);
+            const attempts = await this.redisService.incrWithExpiry(attemptsKey, 600);
+            security_logger_1.SecurityLogger.log('asset-backend', attempts >= 5 ? 'AUTH_OTP_LOCKED' : 'AUTH_OTP_FAILED', 'warn', { userId: user.user_id, attempts, reason: 'login_otp' });
             if (attempts >= 5) {
                 await this.userRepository.update(user.user_id, { otp: null, otp_expiry: null });
                 await this.redisService.del(attemptsKey);
@@ -398,7 +403,7 @@ let AuthService = class AuthService {
         LIMIT 1`, [user.user_id]);
         if (!rows?.length)
             throw new common_1.UnauthorizedException('User is not active or role not found');
-        const policyData = await this.policyBuilderService.getPoliciesByRole(String(rows[0].role_id));
+        const policyData = await this.policyBuilderService.getPoliciesByRole(String(rows[0].role_id), organizationSchema);
         await this.endBrowserSession(req);
         const { sessionId } = await this.issueLoginSession(user, rows[0], rows[0].branch_access || [], policyData, rememberMe, req, res);
         res.clearCookie('otp_pending', (0, cookie_config_1.clearCookieOptions)());
@@ -508,7 +513,7 @@ let AuthService = class AuthService {
         const tenantUser = rows[0];
         const roleId = tenantUser.role_id;
         const permissions = roleId
-            ? ((await this.policyBuilderService.getPoliciesByRole(roleId.toString())) ?? {})
+            ? ((await this.policyBuilderService.getPoliciesByRole(roleId.toString(), organizationSchema)) ?? {})
             : {};
         let permissionToken = null;
         try {
@@ -550,6 +555,7 @@ let AuthService = class AuthService {
                 role_id: roleId ?? null,
                 role_name: tenantUser.role_name ?? null,
                 is_compulsary: tenantUser.is_compulsary ?? false,
+                isExternal: tenantUser.is_outside_organization ?? false,
             },
             permissions,
             permissionToken,
@@ -581,25 +587,27 @@ let AuthService = class AuthService {
                     refresh_token: null,
                 });
                 (0, session_context_1.invalidateTenantUserContext)(sessionId);
+                (0, socket_revoke_1.revokeSockets)({ sessionId });
             }
             this.clearAuthCookies(res);
             return { message: 'Logged out successfully' };
         }
         catch (error) {
             console.error('Logout error:', error);
-            throw new common_1.HttpException({ message: 'Logout failed', error: error.message }, common_1.HttpStatus.INTERNAL_SERVER_ERROR);
+            throw new common_1.HttpException({ message: 'Logout failed', error: (0, safe_error_message_1.safeErrorMessage)(error) }, common_1.HttpStatus.INTERNAL_SERVER_ERROR);
         }
     }
     async logoutAllSessions(userId, res) {
         try {
             await this.sessionRepository.update({ user_id: userId, is_active: true }, { is_active: false, logout_at: new Date(), refresh_token: null });
             await this.userRepository.update(userId, { refreshToken: null });
+            (0, socket_revoke_1.revokeSockets)({ systemUserId: userId });
             this.clearAuthCookies(res);
             return { message: 'Logged out from all sessions successfully' };
         }
         catch (error) {
             console.error('Logout all sessions error:', error);
-            throw new common_1.HttpException({ message: 'Logout failed', error: error.message }, common_1.HttpStatus.INTERNAL_SERVER_ERROR);
+            throw new common_1.HttpException({ message: 'Logout failed', error: (0, safe_error_message_1.safeErrorMessage)(error) }, common_1.HttpStatus.INTERNAL_SERVER_ERROR);
         }
     }
     async forceLogoutByUserId(localUserId, req) {
@@ -620,6 +628,7 @@ let AuthService = class AuthService {
             .andWhere('is_active = true')
             .execute();
         await this.userRepository.update(publicUserId, { refreshToken: null });
+        (0, socket_revoke_1.revokeSockets)({ systemUserId: publicUserId });
         return {
             status: 'success',
             message: 'All sessions forcibly logged out for this user',
@@ -681,6 +690,7 @@ let AuthService = class AuthService {
             SET password = $1, updated_at = NOW()
           WHERE register_user_login_id = $2`, [hashed, account.user_id]);
         }
+        await this.loginAttempts.clear(account.business_email);
         const qb = this.sessionRepository
             .createQueryBuilder()
             .update()
@@ -691,6 +701,10 @@ let AuthService = class AuthService {
             qb.andWhere('session_id <> :sid', { sid: opts.keepSessionId });
         }
         await qb.execute();
+        (0, socket_revoke_1.revokeSockets)({
+            systemUserId: account.user_id,
+            exceptSessionId: opts.keepSessionId,
+        });
         if (schemaName) {
             await this.redisService.delByPatternInTenant(`org_${schemaName}`, 'organization-users:*');
         }
@@ -796,7 +810,6 @@ let AuthService = class AuthService {
         }
         console.log('[Forgot Password] User found:', {
             user_id: user.user_id,
-            business_email: user.business_email,
         });
         if (user.invite_status === 'EXPIRED') {
             return {
@@ -805,7 +818,7 @@ let AuthService = class AuthService {
                 data: null,
             };
         }
-        const otp = Math.floor(100000 + Math.random() * 900000).toString();
+        const otp = (0, crypto_1.randomInt)(100000, 1000000).toString();
         const otpExpiry = new Date();
         otpExpiry.setMinutes(otpExpiry.getMinutes() + 5);
         try {
@@ -875,7 +888,8 @@ let AuthService = class AuthService {
         const attemptsKey = `auth:fp-otp-attempts:${user_id}`;
         const account = await this.userRepository.findOne({ where: { user_id } });
         if (!account || !account.otp || String(account.otp) !== String(otp)) {
-            const attempts = await this.redisService.incr(attemptsKey);
+            const attempts = await this.redisService.incrWithExpiry(attemptsKey, 600);
+            security_logger_1.SecurityLogger.log('asset-backend', attempts >= 5 ? 'AUTH_OTP_LOCKED' : 'AUTH_OTP_FAILED', 'warn', { userId: user_id, attempts, reason: 'forgot_password_otp' });
             if (attempts >= 5 && account) {
                 await this.userRepository.update(account.user_id, { otp: null, otp_expiry: null });
                 await this.redisService.del(attemptsKey);
@@ -909,6 +923,7 @@ let AuthService = class AuthService {
                 return;
             await this.sessionRepository.update({ session_id: sessionId, is_active: true }, { is_active: false, logout_at: new Date(), refresh_token: null });
             (0, session_context_1.invalidateTenantUserContext)(sessionId);
+            (0, socket_revoke_1.revokeSockets)({ sessionId });
         }
         catch (error) {
             console.error('endBrowserSession failed:', error?.message);
@@ -923,7 +938,7 @@ let AuthService = class AuthService {
         }
         catch (error) {
             await queryRunner.rollbackTransaction();
-            throw new Error(`Failed to set schema: ${error.message}`);
+            throw new Error(`Failed to set schema: ${(0, safe_error_message_1.safeErrorMessage)(error)}`);
         }
         finally {
             await queryRunner.release();
@@ -953,5 +968,6 @@ exports.AuthService = AuthService = __decorate([
         typeorm_2.Repository,
         typeorm_2.Repository,
         typeorm_2.Repository,
-        policy_builder_service_1.PolicyBuilderService])
+        policy_builder_service_1.PolicyBuilderService,
+        login_attempts_service_1.LoginAttemptsService])
 ], AuthService);

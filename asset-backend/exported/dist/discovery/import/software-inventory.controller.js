@@ -22,6 +22,8 @@ const request_context_service_1 = require("../../common/context/request-context.
 const crypto_utils_1 = require("../../common/encryption_decryption/crypto-utils");
 const redis_service_1 = require("../../common/redis/redis.service");
 const software_inventory_service_1 = require("./software-inventory.service");
+const safe_error_message_1 = require("../../common/errors/safe-error-message");
+const any_permission_1 = require("../../auth/any-permission");
 let SoftwareInventoryController = class SoftwareInventoryController {
     constructor(softwareInventory, requestContext, assetItemsService, redisService) {
         this.softwareInventory = softwareInventory;
@@ -68,7 +70,7 @@ let SoftwareInventoryController = class SoftwareInventoryController {
             return { status: true, data };
         }
         catch (error) {
-            return { status: false, message: error?.message ?? 'Failed to load discovered software', data: null };
+            return { status: false, message: (0, safe_error_message_1.safeErrorMessage)(error, 'Failed to load discovered software'), data: null };
         }
     }
     async suggestOne(serialId, softwareKey) {
@@ -78,7 +80,7 @@ let SoftwareInventoryController = class SoftwareInventoryController {
             return { status: true, data };
         }
         catch (error) {
-            return { status: false, message: error?.message ?? 'Failed to build suggestion', data: null };
+            return { status: false, message: (0, safe_error_message_1.safeErrorMessage)(error, 'Failed to build suggestion'), data: null };
         }
     }
     async track(serialId, body, req) {
@@ -92,7 +94,7 @@ let SoftwareInventoryController = class SoftwareInventoryController {
             return { status: ok, data: result, message: result.message };
         }
         catch (error) {
-            return { status: false, message: error?.message ?? 'Failed to track software' };
+            return { status: false, message: (0, safe_error_message_1.safeErrorMessage)(error, 'Failed to track software') };
         }
     }
     async untrack(decisionId, req) {
@@ -104,13 +106,14 @@ let SoftwareInventoryController = class SoftwareInventoryController {
             return { status: true, data };
         }
         catch (error) {
-            return { status: false, message: error?.message ?? 'Failed to untrack software' };
+            return { status: false, message: (0, safe_error_message_1.safeErrorMessage)(error, 'Failed to untrack software') };
         }
     }
 };
 exports.SoftwareInventoryController = SoftwareInventoryController;
 __decorate([
     (0, common_1.Get)('serial/:serialId'),
+    (0, any_permission_1.RequireAnyPermission)((0, any_permission_1.actionRule)('Single Asset View', 'VIEW', 'Software'), (0, any_permission_1.actionRule)('Single Asset View', 'VIEW', 'Single Asset View')),
     (0, swagger_1.ApiOperation)({ summary: 'Discovered software for a host serial with inventory-tracking flags (Software tab)' }),
     __param(0, (0, common_1.Param)('serialId')),
     __metadata("design:type", Function),
@@ -119,6 +122,7 @@ __decorate([
 ], SoftwareInventoryController.prototype, "listForSerial", null);
 __decorate([
     (0, common_1.Get)('serial/:serialId/suggest'),
+    (0, any_permission_1.RequireAnyPermission)((0, any_permission_1.actionRule)('Single Asset View', 'VIEW', 'Software'), (0, any_permission_1.actionRule)('Single Asset View', 'VIEW', 'Single Asset View')),
     (0, swagger_1.ApiOperation)({ summary: 'Match / seat / governance suggestion for one discovered software (Track software dialog)' }),
     __param(0, (0, common_1.Param)('serialId')),
     __param(1, (0, common_1.Query)('softwareKey')),
@@ -128,6 +132,7 @@ __decorate([
 ], SoftwareInventoryController.prototype, "suggestOne", null);
 __decorate([
     (0, common_1.Post)('serial/:serialId/track'),
+    (0, any_permission_1.RequireAnyPermission)((0, any_permission_1.actionRule)('Single Asset View', 'ADD', 'Software'), (0, any_permission_1.actionRule)('Single Asset View', 'EDIT', 'Software'), (0, any_permission_1.actionRule)('Single Asset View', 'EDIT', 'Specification')),
     (0, swagger_1.ApiOperation)({ summary: 'Track now — create/use a software seat and link it INSTALLED_ON this host' }),
     __param(0, (0, common_1.Param)('serialId')),
     __param(1, (0, common_1.Body)()),
@@ -138,6 +143,7 @@ __decorate([
 ], SoftwareInventoryController.prototype, "track", null);
 __decorate([
     (0, common_1.Post)('decision/:decisionId/untrack'),
+    (0, any_permission_1.RequireAnyPermission)((0, any_permission_1.actionRule)('Single Asset View', 'ADD', 'Software'), (0, any_permission_1.actionRule)('Single Asset View', 'EDIT', 'Software'), (0, any_permission_1.actionRule)('Single Asset View', 'EDIT', 'Specification')),
     (0, swagger_1.ApiOperation)({ summary: 'Untrack — unlink the INSTALLED_ON edge and mark the software as not mapped' }),
     __param(0, (0, common_1.Param)('decisionId')),
     __param(1, (0, common_1.Req)()),

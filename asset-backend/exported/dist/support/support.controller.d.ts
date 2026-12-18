@@ -28,7 +28,7 @@ export declare class SupportController {
         orgId: number;
     }): Promise<{
         success: boolean;
-        message: any;
+        message: string;
     }>;
     markComplete(dto: MarkTaskCompleteDto, req: any): Promise<{
         success: boolean;

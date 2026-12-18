@@ -20,6 +20,7 @@ const update_asset_items_fields_mapping_dto_1 = require("./dto/update-asset-item
 const api_key_guard_1 = require("../../auth/api-key.guard");
 const jwt_auth_guard_1 = require("../../auth/jwt-auth.guard");
 const crypto_utils_1 = require("../../common/encryption_decryption/crypto-utils");
+const require_permission_decorator_1 = require("../../auth/require-permission.decorator");
 let AssetItemsFieldsMappingController = class AssetItemsFieldsMappingController {
     constructor(assetItemsFieldsMappingService) {
         this.assetItemsFieldsMappingService = assetItemsFieldsMappingService;
@@ -83,6 +84,7 @@ let AssetItemsFieldsMappingController = class AssetItemsFieldsMappingController 
 exports.AssetItemsFieldsMappingController = AssetItemsFieldsMappingController;
 __decorate([
     (0, common_1.Post)(),
+    (0, require_permission_decorator_1.RequirePermission)('Item Settings', 'ADD', 'Custom Field'),
     __param(0, (0, common_1.Body)()),
     __metadata("design:type", Function),
     __metadata("design:paramtypes", [create_asset_items_fields_mapping_dto_1.CreateAssetItemsFieldsMappingDto]),
@@ -90,6 +92,7 @@ __decorate([
 ], AssetItemsFieldsMappingController.prototype, "create", null);
 __decorate([
     (0, common_1.Post)('insertItemFields'),
+    (0, require_permission_decorator_1.RequirePermission)('Item Settings', 'ADD', 'Custom Field'),
     (0, common_1.UseGuards)(api_key_guard_1.ApiKeyGuard, jwt_auth_guard_1.JwtAuthGuard),
     __param(0, (0, common_1.Body)()),
     __param(1, (0, common_1.Req)()),
@@ -132,6 +135,7 @@ __decorate([
 ], AssetItemsFieldsMappingController.prototype, "findOne", null);
 __decorate([
     (0, common_1.Patch)(':id'),
+    (0, require_permission_decorator_1.RequirePermission)('Item Settings', 'EDIT', 'Custom Field'),
     __param(0, (0, common_1.Param)('id')),
     __param(1, (0, common_1.Body)()),
     __metadata("design:type", Function),
@@ -140,6 +144,7 @@ __decorate([
 ], AssetItemsFieldsMappingController.prototype, "update", null);
 __decorate([
     (0, common_1.Delete)(':id'),
+    (0, require_permission_decorator_1.RequirePermission)('Item Settings', 'DELETE', 'Custom Field'),
     __param(0, (0, common_1.Param)('id')),
     __metadata("design:type", Function),
     __metadata("design:paramtypes", [String]),

@@ -92,9 +92,14 @@ export declare class AssetItemsService {
     }>;
     private removeOrphanImportAssets;
     invalidateSerials(schema: string): Promise<void>;
+    private loadItemHierarchyCounts;
+    private resolveHierarchySelfAccess;
     getItemData(payload: {
         search?: string;
         customFilters?: Record<string, string[]>;
+        branchIds?: number[];
+        userId?: number;
+        schema?: string;
     }): Promise<any>;
     getTreeViewData(payload: {
         status?: string;
@@ -128,6 +133,7 @@ export declare class AssetItemsService {
             name?: string;
         }[];
     }>;
+    private getItemsInUseUnscoped;
     deactivateItems(asset_item_ids: number[]): Promise<{
         success: boolean;
         message: string;
@@ -246,7 +252,7 @@ export declare class AssetItemsService {
     } | {
         status: number;
         message: string;
-        error: any;
+        error: string;
         data?: undefined;
     }>;
     fetchSingleItemDataForForm(deleteAssetItemDto: DeleteAssetItemDto, req?: Request): Promise<{
@@ -317,7 +323,7 @@ export declare class AssetItemsService {
     } | {
         status: number;
         message: string;
-        error: any;
+        error: string;
         data?: undefined;
     }>;
     validateLicenseMetricTransition(itemId: number, existingItem: AssetItem, targetMetric: string | null, targetItemType: string, schema?: string): Promise<void>;

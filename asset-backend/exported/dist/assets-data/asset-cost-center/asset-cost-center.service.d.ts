@@ -36,11 +36,6 @@ export declare class AssetCostCenterService {
         success: boolean;
         message: string;
         data: AssetCostCenter;
-    } | {
-        status: number;
-        success: boolean;
-        message: any;
-        data: any;
     }>;
     updateCostCenterById(payload: UpdateCostCenterDto, user_id: number): Promise<{
         status: number;
@@ -67,6 +62,7 @@ export declare class AssetCostCenterService {
     }>;
     activateCostCenters(dto: any, systemUserId: number): Promise<any>;
     deactivateCostCenters(dto: any, systemUserId: number): Promise<any>;
+    private getCostCenterIdsInUseUnscoped;
     deleteCostCenters(dto: any): Promise<any>;
     exportCostCentersToExcel(dto: any): Promise<Buffer>;
     generateCostCenterTemplate(): Promise<Buffer>;

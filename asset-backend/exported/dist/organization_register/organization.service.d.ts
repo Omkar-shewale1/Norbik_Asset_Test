@@ -16,6 +16,8 @@ export declare class OrganizationService {
     private readonly assetLimitRepo;
     private readonly registerUserLoginRepo;
     constructor(dataSource: DataSource, mailService: MailService, mailConfigService: MailConfigService, httpService: HttpService, notificationHelper: NotificationHelper, assetLimitRepo: Repository<AssetLimitation>, registerUserLoginRepo: Repository<RegisterUserLogin>);
+    private deriveSchemaName;
+    private findExistingOrganization;
     createOrganization(createOrganizationDto: CreateOrganizationDto, context: any): Promise<any>;
     private otpSecondsLeft;
     private syncPendingTenantUserDetails;

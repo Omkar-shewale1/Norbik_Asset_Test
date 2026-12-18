@@ -23,6 +23,7 @@ const job_registry_1 = require("./job.registry");
 const jobs_service_1 = require("./jobs.service");
 const discovery_permission_guard_1 = require("../rbac/discovery-permission.guard");
 const discovery_permissions_1 = require("../rbac/discovery-permissions");
+const safe_error_message_1 = require("../../common/errors/safe-error-message");
 let JobsController = class JobsController {
     constructor(jobs, audit, requestContext) {
         this.jobs = jobs;
@@ -54,7 +55,7 @@ let JobsController = class JobsController {
             if (error instanceof common_1.BadRequestException)
                 throw error;
             console.error('Discovery createJob error:', error);
-            return { status: false, message: 'Failed to create job', error: error?.message ?? String(error) };
+            return { status: false, message: 'Failed to create job', error: (0, safe_error_message_1.safeErrorMessage)(error) };
         }
     }
     async list(status, type, deviceId, agentId, limit, offset) {
@@ -69,7 +70,7 @@ let JobsController = class JobsController {
         }
         catch (error) {
             console.error('Discovery listJobs error:', error);
-            return { status: false, message: 'Failed to list jobs', error: error?.message ?? String(error), jobs: [], total: 0 };
+            return { status: false, message: 'Failed to list jobs', error: (0, safe_error_message_1.safeErrorMessage)(error), jobs: [], total: 0 };
         }
     }
     async get(id) {
@@ -81,7 +82,7 @@ let JobsController = class JobsController {
             return { status: true, job };
         }
         catch (error) {
-            return { status: false, message: 'Failed to fetch job', error: error?.message ?? String(error) };
+            return { status: false, message: 'Failed to fetch job', error: (0, safe_error_message_1.safeErrorMessage)(error) };
         }
     }
     async approve(id, body, req) {

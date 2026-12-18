@@ -49,6 +49,7 @@ exports.AssetOwnershipStatusService = void 0;
 const common_1 = require("@nestjs/common");
 const typeorm_1 = require("@nestjs/typeorm");
 const XlsxPopulate = __importStar(require("xlsx-populate"));
+const excel_export_formatting_1 = require("../../common/excel/excel-export-formatting");
 const redis_service_1 = require("../../common/redis/redis.service");
 const keyset_pagination_1 = require("../../common/pagination/keyset-pagination");
 const organizational_user_entity_1 = require("../../organizational-profile/entity/organizational-user.entity");
@@ -59,6 +60,7 @@ const stocks_entity_1 = require("../stocks/entities/stocks.entity");
 const asset_ownership_status_entity_1 = require("./entities/asset-ownership-status.entity");
 const dropdown_cache_service_1 = require("../../common/redis/dropdown-cache.service");
 const dropdown_entities_1 = require("../../common/redis/dropdown-entities");
+const safe_error_message_1 = require("../../common/errors/safe-error-message");
 let AssetOwnershipStatusService = class AssetOwnershipStatusService {
     constructor(dataSource, redisService, assetOwnershipStatusRepository, stocksRepository, dropdownCache) {
         this.dataSource = dataSource;
@@ -186,9 +188,7 @@ let AssetOwnershipStatusService = class AssetOwnershipStatusService {
             const jumpPage = requestedPage != null && !Number.isNaN(Number(requestedPage))
                 ? Math.max(1, Math.floor(Number(requestedPage)))
                 : undefined;
-            const usingOffset = !!jumpPage &&
-                !jumpToLast &&
-                (jumpPage > 1 || (direction === 'prev' && !!cursorToken));
+            const usingOffset = !!jumpPage && !jumpToLast && jumpPage > 1;
             console.timeEnd('INPUT');
             console.time('CACHE_KEY');
             const cacheKey = `ownership-statuses:${JSON.stringify({
@@ -347,11 +347,17 @@ let AssetOwnershipStatusService = class AssetOwnershipStatusService {
                 ownership_status_description: 'os.ownership_status_description',
                 is_active: 'os.is_active',
                 is_deleted: 'os.is_deleted',
-                ownership_status_type: 'os.ownership_status_type',
+                ownership_status_type: 'CAST(os.ownership_status_type AS TEXT)',
                 created_at: 'os.created_at',
                 is_default: 'os.is_default',
                 created_user: `CONCAT(u.first_name, ' ', u.last_name)`,
-                usagecount: 'usagecount',
+                usagecount: `COALESCE((
+              SELECT SUM(api2.quantity)
+              FROM asset_procurements ap2
+              JOIN asset_procurement_items api2
+              ON api2.procurement_id = ap2.procurement_id
+              WHERE ap2.ownership_status_id = os.ownership_status_type_id
+            ), 0)`,
             };
             const idColumn = 'ownership_status_type_id';
             const idDbColumn = 'os.ownership_status_type_id';
@@ -394,6 +400,7 @@ let AssetOwnershipStatusService = class AssetOwnershipStatusService {
                 created_at: r.created_at,
                 is_default: r.is_default,
                 usagecount: Number(r.usagecount || 0),
+                canDelete: Number(r.usagecount || 0) === 0,
                 created_user: r.created_user,
             });
             let data;
@@ -477,7 +484,7 @@ let AssetOwnershipStatusService = class AssetOwnershipStatusService {
                 }));
             }
             catch (error) {
-                throw new common_1.BadRequestException(`Error fetching asset ownership status dropdown: ${error.message}`);
+                throw new common_1.BadRequestException(`Error fetching asset ownership status dropdown: ${(0, safe_error_message_1.safeErrorMessage)(error)}`);
             }
         });
     }
@@ -510,7 +517,7 @@ let AssetOwnershipStatusService = class AssetOwnershipStatusService {
             return {
                 status: 500,
                 message: 'An error occurred while fetching the ownership status',
-                error: error.message,
+                error: (0, safe_error_message_1.safeErrorMessage)(error),
             };
         }
     }
@@ -595,6 +602,18 @@ let AssetOwnershipStatusService = class AssetOwnershipStatusService {
         const rows = await qb.getMany();
         return rows.map((r) => r.ownership_status_type_id);
     }
+    async getOwnershipIdsInUseUnscoped(ids) {
+        const list = (ids || []).map((id) => Number(id)).filter((id) => Number.isFinite(id));
+        if (list.length === 0)
+            return new Set();
+        const rows = await this.assetOwnershipStatusRepository.manager.query(`SELECT ap.ownership_status_id AS id
+         FROM asset_procurements ap
+         JOIN asset_procurement_items api ON api.procurement_id = ap.procurement_id
+        WHERE ap.ownership_status_id = ANY($1)
+        GROUP BY ap.ownership_status_id
+       HAVING SUM(api.quantity) > 0`, [list]);
+        return new Set(rows.map((r) => Number(r.id)));
+    }
     async deleteAssetOwnershipStatus(deleteAssetOwnershipStatusDto) {
         const ids = await this.resolveBulkSelectionIds(deleteAssetOwnershipStatusDto);
         if (!ids || ids.length === 0) {
@@ -603,9 +622,18 @@ let AssetOwnershipStatusService = class AssetOwnershipStatusService {
                 message: 'No ownership_status_type_id provided',
             }, common_1.HttpStatus.BAD_REQUEST);
         }
+        const inUse = await this.getOwnershipIdsInUseUnscoped(ids);
+        const deletableIds = ids.filter((id) => !inUse.has(Number(id)));
+        const skippedInUse = ids.length - deletableIds.length;
+        if (deletableIds.length === 0 && skippedInUse > 0) {
+            throw new common_1.HttpException({
+                status: common_1.HttpStatus.BAD_REQUEST,
+                message: 'Ownership status is in use and cannot be deleted (it may be used in other branches).',
+            }, common_1.HttpStatus.BAD_REQUEST);
+        }
         let deletedName = null;
         let successCount = 0;
-        for (const id of ids) {
+        for (const id of deletableIds) {
             const existing = await this.assetOwnershipStatusRepository.findOne({
                 where: { ownership_status_type_id: id },
             });
@@ -624,7 +652,7 @@ let AssetOwnershipStatusService = class AssetOwnershipStatusService {
         await this.dropdownCache.invalidate(dropdown_entities_1.DROPDOWN.OWNERSHIP_STATUS);
         return ids.length === 1 && deletedName
             ? `Ownership status "${deletedName}" deleted successfully`
-            : `${successCount} ownership statuses deleted successfully`;
+            : `${successCount} ownership statuses deleted successfully${skippedInUse > 0 ? `. ${skippedInUse} skipped: in use and cannot be deleted.` : ''}`;
     }
     async disableAssetOwnershipStatus(deleteAssetOwnershipStatusDto) {
         const ids = await this.resolveBulkSelectionIds(deleteAssetOwnershipStatusDto);
@@ -785,10 +813,25 @@ let AssetOwnershipStatusService = class AssetOwnershipStatusService {
                     }
                 }
             }
-            if (sortArray.length > 0) {
-                sortArray.forEach((s) => {
-                    qb.addOrderBy(`os.${s.column}`, s.order?.toUpperCase() === 'DESC' ? 'DESC' : 'ASC');
+            const exportSortMap = {
+                ownership_status_type_id: 'os.ownership_status_type_id',
+                ownership_status_type_name: 'os.ownership_status_type_name',
+                asset_ownership_status_color: 'os.asset_ownership_status_color',
+                ownership_status_description: 'os.ownership_status_description',
+                is_active: 'os.is_active',
+                is_deleted: 'os.is_deleted',
+                ownership_status_type: 'CAST(os.ownership_status_type AS TEXT)',
+                created_at: 'os.created_at',
+                is_default: 'os.is_default',
+                created_user: 'created_user',
+                usagecount: 'usagecount',
+            };
+            const exportSorts = sortArray.filter((s) => s?.column && exportSortMap[s.column]);
+            if (exportSorts.length > 0) {
+                exportSorts.forEach((s) => {
+                    qb.addOrderBy(exportSortMap[s.column], (0, keyset_pagination_1.statusSortOrder)(exportSortMap[s.column], s.order?.toUpperCase() === 'DESC' ? 'DESC' : 'ASC'), s.order?.toUpperCase() === 'DESC' ? 'NULLS LAST' : 'NULLS FIRST');
                 });
+                qb.addOrderBy('os.ownership_status_type_id', exportSorts[0].order?.toUpperCase() === 'DESC' ? 'DESC' : 'ASC');
             }
             else {
                 qb.addOrderBy('os.ownership_status_type_id', 'DESC');
@@ -801,7 +844,10 @@ let AssetOwnershipStatusService = class AssetOwnershipStatusService {
                 'Sr. No.',
                 'Ownership Name',
                 'Description',
+                'Color',
+                'Expenditure Type',
                 'Usage Count',
+                'Type',
                 'Status',
             ];
             headers.forEach((header, index) => {
@@ -810,14 +856,18 @@ let AssetOwnershipStatusService = class AssetOwnershipStatusService {
             rawData.forEach((item, index) => {
                 const row = index + 2;
                 sheet.cell(row, 1).value(index + 1);
-                sheet.cell(row, 2).value(item.ownership_status_type_name ?? '--');
-                sheet.cell(row, 3).value(item.ownership_status_description ?? '--');
-                sheet.cell(row, 4).value(Number(item.usagecount || 0));
-                sheet.cell(row, 5).value(Number(item.is_active) === 1 ? 'Active' : 'Inactive');
+                sheet.cell(row, 2).value(item.ownership_status_type_name ?? '-');
+                sheet.cell(row, 3).value(item.ownership_status_description ?? '-');
+                sheet.cell(row, 4).value(item.asset_ownership_status_color ?? '-');
+                sheet.cell(row, 5).value(item.ownership_status_type ?? '-');
+                sheet.cell(row, 6).value(Number(item.usagecount || 0));
+                sheet.cell(row, 7).value(item.is_default ? 'Default' : 'Custom');
+                sheet.cell(row, 8).value(Number(item.is_active) === 1 ? 'Active' : 'Inactive');
             });
             headers.forEach((header, i) => {
                 sheet.column(i + 1).width(Math.max(header.length + 10, 15));
             });
+            (0, excel_export_formatting_1.formatExcelTable)(sheet);
             return await workbook.outputAsync();
         }
         catch (error) {

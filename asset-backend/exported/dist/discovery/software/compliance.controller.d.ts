@@ -19,7 +19,7 @@ export declare class ComplianceController {
     } | {
         status: boolean;
         message: string;
-        error: any;
+        error: string;
         policies: any[];
         totals: {};
         topDevices: any[];
@@ -32,7 +32,7 @@ export declare class ComplianceController {
     } | {
         status: boolean;
         message: string;
-        error: any;
+        error: string;
         policies: any[];
     }>;
     createPolicy(body: CompliancePolicyInput, req: Request): Promise<{
@@ -62,7 +62,7 @@ export declare class ComplianceController {
     } | {
         status: boolean;
         message: string;
-        error: any;
+        error: string;
         findings: any[];
         total: number;
     }>;
@@ -91,7 +91,7 @@ export declare class ComplianceController {
     } | {
         status: boolean;
         message: string;
-        error: any;
+        error: string;
         protected: any[];
     }>;
     addProtected(body: {

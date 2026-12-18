@@ -14,7 +14,6 @@ var __param = (this && this.__param) || function (paramIndex, decorator) {
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.AssetFieldsController = void 0;
 const common_1 = require("@nestjs/common");
-const process_1 = require("process");
 const list_view_dto_1 = require("../../common/listviewDTO/list-view.dto");
 const api_key_guard_1 = require("../../auth/api-key.guard");
 const jwt_auth_guard_1 = require("../../auth/jwt-auth.guard");
@@ -22,6 +21,8 @@ const asset_fields_service_1 = require("./asset-fields.service");
 const create_asset_field_dto_1 = require("./dto/create-asset-field.dto");
 const delete_asset_field_dto_1 = require("./dto/delete-asset-field.dto");
 const update_asset_field_dto_1 = require("./dto/update-asset-field.dto");
+const require_permission_decorator_1 = require("../../auth/require-permission.decorator");
+const safe_error_message_1 = require("../../common/errors/safe-error-message");
 let AssetFieldsController = class AssetFieldsController {
     constructor(assetFieldsService) {
         this.assetFieldsService = assetFieldsService;
@@ -35,7 +36,7 @@ let AssetFieldsController = class AssetFieldsController {
             return {
                 success: false,
                 message: 'An error occurred while fetching asset fields',
-                error: error.message,
+                error: (0, safe_error_message_1.safeErrorMessage)(error),
             };
         }
     }
@@ -138,14 +139,13 @@ let AssetFieldsController = class AssetFieldsController {
         catch (error) {
             return res.status(error.status || 500).json({
                 statusCode: error.status || 500,
-                message: error.message || 'Internal server error.',
+                message: (0, safe_error_message_1.safeErrorMessage)(error, 'Internal server error.'),
             });
         }
     }
     async deleteAssetOwnershipStatus(deleteAssetOwnershipStatusDto, req, res) {
         console.log('deleteAssetOwnershipStatusDto :- ' +
             JSON.stringify(deleteAssetOwnershipStatusDto));
-        process_1.exit;
         const deletedStatus = await this.assetFieldsService.deleteAssetOwnershipStatus(deleteAssetOwnershipStatusDto);
         return res.status(common_1.HttpStatus.OK).json({
             status: common_1.HttpStatus.OK,
@@ -274,6 +274,7 @@ __decorate([
 ], AssetFieldsController.prototype, "fetchSingleFieldData", null);
 __decorate([
     (0, common_1.Post)('insert-new-asset-field'),
+    (0, require_permission_decorator_1.RequirePermission)('Item Settings', 'ADD', 'Custom Field'),
     (0, common_1.UseGuards)(api_key_guard_1.ApiKeyGuard, jwt_auth_guard_1.JwtAuthGuard),
     __param(0, (0, common_1.Body)()),
     __param(1, (0, common_1.Req)()),
@@ -299,6 +300,7 @@ __decorate([
 ], AssetFieldsController.prototype, "findAllFieldCategories", null);
 __decorate([
     (0, common_1.Post)('deleteAssetOwnershipStatus'),
+    (0, require_permission_decorator_1.RequirePermission)('Item Settings', 'DELETE', 'Custom Field'),
     (0, common_1.UseGuards)(api_key_guard_1.ApiKeyGuard, jwt_auth_guard_1.JwtAuthGuard),
     __param(0, (0, common_1.Body)()),
     __param(1, (0, common_1.Req)()),
@@ -309,6 +311,7 @@ __decorate([
 ], AssetFieldsController.prototype, "deleteAssetOwnershipStatus", null);
 __decorate([
     (0, common_1.Post)('activate-fields'),
+    (0, require_permission_decorator_1.RequirePermission)('Item Settings', 'TOGGLE', 'Custom Field'),
     (0, common_1.UseGuards)(api_key_guard_1.ApiKeyGuard, jwt_auth_guard_1.JwtAuthGuard),
     __param(0, (0, common_1.Body)('asset_field_ids')),
     __metadata("design:type", Function),
@@ -317,6 +320,7 @@ __decorate([
 ], AssetFieldsController.prototype, "activateItem", null);
 __decorate([
     (0, common_1.Post)('deactivate-fields'),
+    (0, require_permission_decorator_1.RequirePermission)('Item Settings', 'TOGGLE', 'Custom Field'),
     (0, common_1.UseGuards)(api_key_guard_1.ApiKeyGuard, jwt_auth_guard_1.JwtAuthGuard),
     __param(0, (0, common_1.Body)('asset_field_ids')),
     __metadata("design:type", Function),
@@ -353,6 +357,7 @@ __decorate([
 ], AssetFieldsController.prototype, "getField", null);
 __decorate([
     (0, common_1.Put)("update-field"),
+    (0, require_permission_decorator_1.RequirePermission)('Item Settings', 'EDIT', 'Custom Field'),
     __param(0, (0, common_1.Query)("id")),
     __param(1, (0, common_1.Body)()),
     __metadata("design:type", Function),

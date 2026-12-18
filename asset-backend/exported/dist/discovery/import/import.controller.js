@@ -24,6 +24,7 @@ const import_dto_1 = require("./dto/import.dto");
 const import_service_1 = require("./import.service");
 const discovery_permission_guard_1 = require("../rbac/discovery-permission.guard");
 const discovery_permissions_1 = require("../rbac/discovery-permissions");
+const safe_error_message_1 = require("../../common/errors/safe-error-message");
 let DiscoveryImportController = class DiscoveryImportController {
     constructor(discoveryImportService, requestContext, assetItemsService) {
         this.discoveryImportService = discoveryImportService;
@@ -65,8 +66,8 @@ let DiscoveryImportController = class DiscoveryImportController {
             console.error('Discovery import suggest error:', error);
             return {
                 status: false,
-                message: error?.message ?? 'Failed to build import suggestions',
-                error: error?.message ?? String(error),
+                message: (0, safe_error_message_1.safeErrorMessage)(error, 'Failed to build import suggestions'),
+                error: (0, safe_error_message_1.safeErrorMessage)(error),
             };
         }
     }
@@ -81,8 +82,8 @@ let DiscoveryImportController = class DiscoveryImportController {
             console.error('Discovery import execute error:', error);
             return {
                 status: false,
-                message: error?.message ?? 'Failed to import devices',
-                error: error?.message ?? String(error),
+                message: (0, safe_error_message_1.safeErrorMessage)(error, 'Failed to import devices'),
+                error: (0, safe_error_message_1.safeErrorMessage)(error),
             };
         }
     }

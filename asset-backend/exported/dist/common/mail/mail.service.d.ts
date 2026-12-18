@@ -11,6 +11,6 @@ export declare class MailService {
     } | {
         success: boolean;
         message: string;
-        error: any;
+        error: string;
     }>;
 }

@@ -1,0 +1,15 @@
+{
+  "headers": {
+    "x-nextjs-stale-time": "300",
+    "x-nextjs-prerender": "1",
+    "x-next-cache-tags": "_N_T_/layout,_N_T_/(modules)/layout,_N_T_/(modules)/notification-settings/layout,_N_T_/(modules)/notification-settings/notification-setting-view/layout,_N_T_/(modules)/notification-settings/notification-setting-view/page,_N_T_/notification-settings/notification-setting-view"
+  },
+  "routeCache": {
+    "key": "/route-cache/APP_PAGE/aea3855752d892b946b1088c7836921224400fb90ea6a8ba69e0098d6e34e7e3/$/notification-settings/notification-setting-view",
+    "owner": {
+      "kind": "APP_PAGE",
+      "sourceRoute": "/(modules)/notification-settings/notification-setting-view/page"
+    },
+    "isFallback": false
+  }
+}

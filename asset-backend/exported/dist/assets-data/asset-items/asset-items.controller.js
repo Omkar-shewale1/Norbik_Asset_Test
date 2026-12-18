@@ -15,6 +15,8 @@ Object.defineProperty(exports, "__esModule", { value: true });
 exports.AssetItemsController = void 0;
 const common_1 = require("@nestjs/common");
 const platform_express_1 = require("@nestjs/platform-express");
+const any_permission_1 = require("../../auth/any-permission");
+const tenant_file_interceptor_1 = require("../../common/upload/tenant-file.interceptor");
 const api_key_guard_1 = require("../../auth/api-key.guard");
 const jwt_auth_guard_1 = require("../../auth/jwt-auth.guard");
 const crypto_utils_1 = require("../../common/encryption_decryption/crypto-utils");
@@ -27,6 +29,9 @@ const create_asset_item_dto_1 = require("./dto/create-asset-item.dto");
 const delete_asset_item_dto_1 = require("./dto/delete-asset-item.dto");
 const get_asset_item_with_relations_dto_1 = require("./dto/get-asset-item-with-relations.dto");
 const update_asset_item_dto_1 = require("./dto/update-asset-item.dto");
+const require_permission_decorator_1 = require("../../auth/require-permission.decorator");
+const safe_error_message_1 = require("../../common/errors/safe-error-message");
+const ITEM_ICON_MAX_BYTES = 400 * 1024;
 let AssetItemsController = class AssetItemsController {
     constructor(assetItemsService, dataSource, redisService) {
         this.assetItemsService = assetItemsService;
@@ -90,7 +95,7 @@ let AssetItemsController = class AssetItemsController {
         }
         return result;
     }
-    async getAllItemData(search, customFiltersStr, res) {
+    async getAllItemData(search, customFiltersStr, req, res) {
         try {
             let customFilters = {};
             if (customFiltersStr) {
@@ -101,9 +106,20 @@ let AssetItemsController = class AssetItemsController {
                     throw new common_1.BadRequestException('Invalid JSON in customFilters parameter');
                 }
             }
+            const branchIds = JSON.parse(req.cookies?.branch_access || '[]').map(Number);
+            const system_user_id = req.cookies?.system_user_id;
+            const encryptedSchema = req.cookies?.['x-organization-schema'];
+            if (!system_user_id || !encryptedSchema) {
+                throw new common_1.BadRequestException('Session cookies missing');
+            }
+            const schema = `org_${(0, crypto_utils_1.decrypt)(encryptedSchema.toString())}`;
+            const userId = await this.assetItemsService.getUserByPublicID(Number((0, crypto_utils_1.decrypt)(system_user_id.toString())));
             const itemData = await this.assetItemsService.getItemData({
                 search,
                 customFilters,
+                branchIds,
+                userId,
+                schema,
             });
             return res.status(200).json({
                 status: 200,
@@ -115,7 +131,7 @@ let AssetItemsController = class AssetItemsController {
             return res.status(500).json({
                 status: 500,
                 message: "Failed to fetch item data",
-                error: error.message,
+                error: (0, safe_error_message_1.safeErrorMessage)(error),
             });
         }
     }
@@ -135,7 +151,7 @@ let AssetItemsController = class AssetItemsController {
             return res.status(500).json({
                 status: 500,
                 message: "Failed to fetch tree view data",
-                error: error.message,
+                error: (0, safe_error_message_1.safeErrorMessage)(error),
             });
         }
     }
@@ -157,7 +173,7 @@ let AssetItemsController = class AssetItemsController {
             return { success: true, data: result };
         }
         catch (error) {
-            return { success: false, message: error.message || 'Failed to move items' };
+            return { success: false, message: (0, safe_error_message_1.safeErrorMessage)(error, 'Failed to move items') };
         }
     }
     async fetchOrganizationAllAssetItems2(dto, req) {
@@ -182,7 +198,7 @@ let AssetItemsController = class AssetItemsController {
             return {
                 success: false,
                 message: 'An error occurred while fetching items',
-                error: error.message,
+                error: (0, safe_error_message_1.safeErrorMessage)(error),
             };
         }
     }
@@ -206,7 +222,7 @@ let AssetItemsController = class AssetItemsController {
             return {
                 success: false,
                 message: 'An error occurred while fetching active items',
-                error: error.message,
+                error: (0, safe_error_message_1.safeErrorMessage)(error),
             };
         }
     }
@@ -239,7 +255,7 @@ let AssetItemsController = class AssetItemsController {
             return {
                 success: false,
                 message: 'An error occurred while fetching active items',
-                error: error.message,
+                error: (0, safe_error_message_1.safeErrorMessage)(error),
             };
         }
     }
@@ -312,7 +328,7 @@ let AssetItemsController = class AssetItemsController {
         }
         catch (error) {
             console.error('Error in exportAssetItemsExcel2:', error);
-            throw new common_1.InternalServerErrorException(error.message || 'Failed to export asset items excel');
+            throw new common_1.InternalServerErrorException((0, safe_error_message_1.safeErrorMessage)(error, 'Failed to export asset items excel'));
         }
     }
     async itemTemplate(req, res) {
@@ -377,7 +393,7 @@ let AssetItemsController = class AssetItemsController {
         catch (error) {
             return res.status(error.status || common_1.HttpStatus.INTERNAL_SERVER_ERROR).json({
                 status: error.status || common_1.HttpStatus.INTERNAL_SERVER_ERROR,
-                message: error.message,
+                message: (0, safe_error_message_1.safeErrorMessage)(error),
             });
         }
     }
@@ -402,8 +418,7 @@ let AssetItemsController = class AssetItemsController {
         catch (error) {
             return res.status(error.status || common_1.HttpStatus.INTERNAL_SERVER_ERROR).json({
                 status: error.status || common_1.HttpStatus.INTERNAL_SERVER_ERROR,
-                message: error.message ||
-                    'An error occurred while fetching asset item details.',
+                message: (0, safe_error_message_1.safeErrorMessage)(error, 'An error occurred while fetching asset item details.'),
             });
         }
     }
@@ -421,7 +436,7 @@ let AssetItemsController = class AssetItemsController {
         catch (error) {
             return res.status(error.status || 500).json({
                 statusCode: error.status || 500,
-                message: error.message || 'Internal server error.',
+                message: (0, safe_error_message_1.safeErrorMessage)(error, 'Internal server error.'),
             });
         }
     }
@@ -448,6 +463,7 @@ __decorate([
 ], AssetItemsController.prototype, "getAssetHeaders", null);
 __decorate([
     (0, common_1.Post)('create-asset-stock'),
+    (0, any_permission_1.RequireAnyPermission)((0, any_permission_1.actionRule)('All Asset', 'IMPORT', 'All Asset'), (0, any_permission_1.actionRule)('All Asset', 'ADD', 'All Asset')),
     (0, common_1.UseGuards)(api_key_guard_1.ApiKeyGuard, jwt_auth_guard_1.JwtAuthGuard),
     __param(0, (0, common_1.Body)()),
     __param(1, (0, common_1.Req)()),
@@ -460,9 +476,10 @@ __decorate([
     (0, common_1.UseGuards)(api_key_guard_1.ApiKeyGuard, jwt_auth_guard_1.JwtAuthGuard),
     __param(0, (0, common_1.Query)('search')),
     __param(1, (0, common_1.Query)('customFilters')),
-    __param(2, (0, common_1.Res)()),
+    __param(2, (0, common_1.Req)()),
+    __param(3, (0, common_1.Res)()),
     __metadata("design:type", Function),
-    __metadata("design:paramtypes", [String, String, Object]),
+    __metadata("design:paramtypes", [String, String, Object, Object]),
     __metadata("design:returntype", Promise)
 ], AssetItemsController.prototype, "getAllItemData", null);
 __decorate([
@@ -477,6 +494,7 @@ __decorate([
 ], AssetItemsController.prototype, "getTreeViewData", null);
 __decorate([
     (0, common_1.Post)('activate-items'),
+    (0, require_permission_decorator_1.RequirePermission)('Item Settings', 'TOGGLE', 'Items'),
     (0, common_1.UseGuards)(api_key_guard_1.ApiKeyGuard, jwt_auth_guard_1.JwtAuthGuard),
     __param(0, (0, common_1.Body)('asset_item_ids')),
     __metadata("design:type", Function),
@@ -485,6 +503,7 @@ __decorate([
 ], AssetItemsController.prototype, "activateItem", null);
 __decorate([
     (0, common_1.Post)('deactivate-items'),
+    (0, require_permission_decorator_1.RequirePermission)('Item Settings', 'TOGGLE', 'Items'),
     (0, common_1.UseGuards)(api_key_guard_1.ApiKeyGuard, jwt_auth_guard_1.JwtAuthGuard),
     __param(0, (0, common_1.Body)('asset_item_ids')),
     __metadata("design:type", Function),
@@ -493,6 +512,7 @@ __decorate([
 ], AssetItemsController.prototype, "deactivateItem", null);
 __decorate([
     (0, common_1.Post)('move-item'),
+    (0, require_permission_decorator_1.RequirePermission)('Item Settings', 'EDIT', 'Items'),
     __param(0, (0, common_1.Body)('asset_item_id')),
     __param(1, (0, common_1.Body)('main_category_id')),
     __param(2, (0, common_1.Body)('sub_category_id')),
@@ -577,6 +597,7 @@ __decorate([
 ], AssetItemsController.prototype, "itemTemplate", null);
 __decorate([
     (0, common_1.Post)('bulk-create-item'),
+    (0, require_permission_decorator_1.RequirePermission)('Item Settings', 'ADD', 'Items'),
     (0, common_1.UseGuards)(api_key_guard_1.ApiKeyGuard, jwt_auth_guard_1.JwtAuthGuard),
     __param(0, (0, common_1.Body)()),
     __param(1, (0, common_1.Req)()),
@@ -586,15 +607,21 @@ __decorate([
 ], AssetItemsController.prototype, "bulkCreateAssetItems", null);
 __decorate([
     (0, common_1.Post)('insert-new-asset-item'),
+    (0, require_permission_decorator_1.RequirePermission)('Item Settings', 'ADD', 'Items'),
     (0, common_1.UseGuards)(api_key_guard_1.ApiKeyGuard, jwt_auth_guard_1.JwtAuthGuard),
     (0, common_1.UseInterceptors)((0, platform_express_1.FileInterceptor)('asset_item_icon', {
-        limits: { fileSize: 400 * 1024 },
+        storage: (0, tenant_file_interceptor_1.tempDiskStorage)(),
+        limits: { fileSize: ITEM_ICON_MAX_BYTES },
         fileFilter: (req, file, cb) => {
             if (!['image/svg+xml', 'image/png', 'image/jpeg'].includes(file.mimetype)) {
                 return cb(new common_1.BadRequestException('Only SVG, PNG, JPG allowed'), false);
             }
             cb(null, true);
         },
+    }), (0, tenant_file_interceptor_1.TenantFileInterceptor)({
+        prefix: 'item',
+        allowedExtensions: ['png', 'jpg', 'svg'],
+        maxBytes: ITEM_ICON_MAX_BYTES,
     })),
     __param(0, (0, common_1.UploadedFile)()),
     __param(1, (0, common_1.Body)()),
@@ -624,15 +651,21 @@ __decorate([
 ], AssetItemsController.prototype, "fetchSingleItemDataForForm", null);
 __decorate([
     (0, common_1.Post)('update-asset-item'),
+    (0, require_permission_decorator_1.RequirePermission)('Item Settings', 'EDIT', 'Items'),
     (0, common_1.UseGuards)(api_key_guard_1.ApiKeyGuard, jwt_auth_guard_1.JwtAuthGuard),
     (0, common_1.UseInterceptors)((0, platform_express_1.FileInterceptor)('asset_item_icon', {
-        limits: { fileSize: 400 * 1024 },
+        storage: (0, tenant_file_interceptor_1.tempDiskStorage)(),
+        limits: { fileSize: ITEM_ICON_MAX_BYTES },
         fileFilter: (req, file, cb) => {
             if (!['image/svg+xml', 'image/png', 'image/jpeg'].includes(file.mimetype)) {
                 return cb(new common_1.BadRequestException('Only SVG, PNG, JPG allowed'), false);
             }
             cb(null, true);
         },
+    }), (0, tenant_file_interceptor_1.TenantFileInterceptor)({
+        prefix: 'item',
+        allowedExtensions: ['png', 'jpg', 'svg'],
+        maxBytes: ITEM_ICON_MAX_BYTES,
     })),
     __param(0, (0, common_1.UploadedFile)()),
     __param(1, (0, common_1.Body)()),
@@ -644,6 +677,7 @@ __decorate([
 ], AssetItemsController.prototype, "updateItemData", null);
 __decorate([
     (0, common_1.Post)('bulk-delete-items'),
+    (0, require_permission_decorator_1.RequirePermission)('Item Settings', 'DELETE', 'Items'),
     (0, common_1.UseGuards)(api_key_guard_1.ApiKeyGuard, jwt_auth_guard_1.JwtAuthGuard),
     __param(0, (0, common_1.Body)('asset_item_ids')),
     __param(1, (0, common_1.Req)()),

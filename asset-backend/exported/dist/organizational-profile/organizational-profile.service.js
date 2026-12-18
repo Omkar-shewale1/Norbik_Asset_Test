@@ -44,17 +44,23 @@ var __metadata = (this && this.__metadata) || function (k, v) {
 var __param = (this && this.__param) || function (paramIndex, decorator) {
     return function (target, key) { decorator(target, key, paramIndex); }
 };
+var __importDefault = (this && this.__importDefault) || function (mod) {
+    return (mod && mod.__esModule) ? mod : { "default": mod };
+};
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.OrganizationService = void 0;
 const common_1 = require("@nestjs/common");
 const typeorm_1 = require("@nestjs/typeorm");
+const axios_1 = __importDefault(require("axios"));
 const bcrypt = __importStar(require("bcrypt"));
 const class_validator_1 = require("class-validator");
 const auth_service_1 = require("../auth/auth.service");
 const request_context_service_1 = require("../common/context/request-context.service");
+const excel_export_formatting_1 = require("../common/excel/excel-export-formatting");
 const mail_config_service_1 = require("../common/mail/mail-config.service");
 const mail_service_1 = require("../common/mail/mail.service");
 const session_context_1 = require("../common/session/session-context");
+const socket_revoke_1 = require("../common/session/socket-revoke");
 const register_organization_entity_1 = require("../organization_register/entities/register-organization.entity");
 const register_user_login_entity_1 = require("../organization_register/entities/register-user-login.entity");
 const typeorm_2 = require("typeorm");
@@ -69,9 +75,8 @@ const organizational_vendors_entity_1 = require("./entity/organizational-vendors
 const department_config_entity_1 = require("./public_schema_entity/department-config.entity");
 const designations_config_entity_1 = require("./public_schema_entity/designations-config.entity");
 const industry_types_entity_1 = require("./public_schema_entity/industry-types.entity");
-const fs = __importStar(require("fs"));
 const fs_1 = require("fs");
-const path_1 = __importStar(require("path"));
+const path_1 = require("path");
 const asset_depreciation_service_1 = require("../asset-depreciation/asset-depreciation.service");
 const locations_service_1 = require("../asset-locations/locations.service");
 const asset_mapping_entity_1 = require("../asset-mapping/entities/asset-mapping.entity");
@@ -81,6 +86,7 @@ const stock_summary_refresh_service_1 = require("../assets-data/stocks/stock-sum
 const branch_access_1 = require("../branch-access/branch-access");
 const request_context_service_2 = require("../common/context/request-context.service");
 const crypto_utils_1 = require("../common/encryption_decryption/crypto-utils");
+const safe_error_message_1 = require("../common/errors/safe-error-message");
 const notifications_helper_1 = require("../common/notifications/notifications.helper");
 const keyset_pagination_1 = require("../common/pagination/keyset-pagination");
 const dropdown_cache_service_1 = require("../common/redis/dropdown-cache.service");
@@ -89,6 +95,7 @@ const redis_service_1 = require("../common/redis/redis.service");
 const restriction_util_1 = require("../common/restriction/restriction-util");
 const password_reset_token_1 = require("../common/session/password-reset-token");
 const special_permission_1 = require("../common/session/special-permission");
+const tenant_uploads_1 = require("../common/upload/tenant-uploads");
 const usage_util_1 = require("../common/usage/usage-util");
 const location_transfers_entity_1 = require("../location-transfer/entities/location-transfers.entity");
 const maintenance_entity_1 = require("../manage-asset/entities/maintenance.entity");
@@ -111,6 +118,7 @@ const pincode_entity_1 = require("./public_schema_entity/pincode.entity");
 const branch_asset_counts_view_1 = require("./viewentity/branch-asset-counts.view");
 const location_asset_counts_view_1 = require("./viewentity/location-asset-counts.view");
 const vendor_asset_count_view_1 = require("./viewentity/vendor-asset-count.view");
+const USER_PROFILE_IMAGE_MAX_BYTES = 5 * 1024 * 1024;
 let OrganizationService = class OrganizationService {
     constructor(dataSource, databaseService, redisService, mailService, mailConfigService, authService, EntityLookupService, notificationHelper, rolesService, locationsService, userRepository, locationTransfer, registerUser, registerOrganization, vendorRepository, branchRepository, departmentRepository, locationBranchMappingRepository, rolesPermissionRepository, assetViewRepo, designationsRepository, locationRepository, pincodesRepository, orgStatRepository, qrCodeSettingRepo, assetMappingRepository, assetMaintenanceRepository, assetIdSettingsRepo, locationAssetCountsView, otherSettingsEntityRepo, assetLimitRepo, organizationalProfileRepo, assetStockSerialsRepository, inRepo, depViewService, dropdownCache, requestContext, stockSummaryRefresh) {
         this.dataSource = dataSource;
@@ -185,6 +193,57 @@ let OrganizationService = class OrganizationService {
         }
         return value;
     }
+    branchScopeKey(branchIds = []) {
+        return branchIds?.length
+            ? [...branchIds]
+                .map(Number)
+                .sort((a, b) => a - b)
+                .join('-')
+            : 'all';
+    }
+    scopeIntegers(branchIds = []) {
+        return (branchIds || []).map(Number).filter((n) => Number.isInteger(n));
+    }
+    assetMappingScopeSql(alias, branchIds = []) {
+        const scope = this.scopeIntegers(branchIds);
+        if (!scope.length)
+            return '1 = 1';
+        return `${alias}.asset_stocks_unique_id IN (
+        SELECT ss.asset_stocks_unique_id
+        FROM asset_stock_serials ss
+        INNER JOIN location_branch_mapping lbm
+          ON lbm.location_mapping_id = ss.location_id
+         AND lbm.is_deleted = 0
+        WHERE lbm.branch_id IN (${scope.join(',')})
+      )`;
+    }
+    async assertUsersWithinBranchScope(userIds, branchIds = [], loginUserId = null) {
+        const scope = this.scopeIntegers(branchIds);
+        if (!scope.length)
+            return;
+        const ids = [...new Set((userIds || []).map(Number))];
+        if (!ids.length)
+            return;
+        const rows = await this.userRepository
+            .createQueryBuilder('user')
+            .select('user.user_id', 'user_id')
+            .where('user.user_id IN (:...ids)', { ids })
+            .andWhere('(user.branch_id IN (:...scopeBranchIds) OR user.register_user_login_id = :scopeLoginId)', { scopeBranchIds: scope, scopeLoginId: loginUserId })
+            .getRawMany();
+        const allowed = new Set(rows.map((r) => Number(r.user_id)));
+        if (ids.some((id) => !allowed.has(id))) {
+            throw new common_1.NotFoundException('User not found');
+        }
+    }
+    assertBranchesWithinScope(branchIdsToCheck, branchIds = []) {
+        const scope = this.scopeIntegers(branchIds);
+        if (!scope.length)
+            return;
+        const allowed = new Set(scope);
+        if ((branchIdsToCheck || []).some((id) => !allowed.has(Number(id)))) {
+            throw new common_1.NotFoundException('Branch not found');
+        }
+    }
     async getUserDropdown(branchIds = []) {
         return this.dropdownCache.getOrSet(dropdown_entities_1.DROPDOWN.USER, { branchIds }, async () => {
             const qb = this.userRepository
@@ -213,7 +272,7 @@ let OrganizationService = class OrganizationService {
             locations: 0,
         };
         const cacheKey = (0, cache_service_helper_1.buildListCacheKey)({
-            prefix: 'orgnizationprofile-getcounts:*',
+            prefix: `orgnizationprofile-getcounts:${this.branchScopeKey(branchIds)}:*`,
             schema: schema,
             login_user_id: register_user_login,
         });
@@ -280,7 +339,7 @@ let OrganizationService = class OrganizationService {
             const branchQb = this.dataSource
                 .getRepository('branches')
                 .createQueryBuilder('branch')
-                .where('branch.is_active = :isActive', { isActive: 1 });
+                .where('branch.is_deleted = :isDeleted', { isDeleted: 0 });
             (0, branch_access_1.applyBranchFilter)({ qb: branchQb, entityKey: 'Branch', branchIds });
             counts.branches = await branchQb.getCount();
         }
@@ -291,17 +350,13 @@ let OrganizationService = class OrganizationService {
             const locationQb = this.dataSource
                 .getRepository(locations_entity_1.Locations)
                 .createQueryBuilder('location')
-                .where('location.is_active = :isActive', {
-                isActive: 1,
-            })
-                .andWhere('location.is_deleted = :isDeleted', {
+                .where('location.is_deleted = :isDeleted', {
                 isDeleted: 0,
             });
             if (branchIds?.length) {
                 locationQb
                     .innerJoin(location_branch_mapping_entity_1.LocationBranchMapping, 'lbm', `
         lbm.location_id = location.location_id
-        AND lbm.is_active = 1
         AND lbm.is_deleted = 0
         `)
                     .andWhere('lbm.branch_id IN (:...branchIds)', { branchIds });
@@ -322,7 +377,7 @@ let OrganizationService = class OrganizationService {
         await this.redisService.set(cacheKey, response, 300);
         return response;
     }
-    async getDashboardCounts() {
+    async getDashboardCounts(branchIds = []) {
         const counts = {
             users: 0,
             assets: 0,
@@ -336,11 +391,12 @@ let OrganizationService = class OrganizationService {
             maintenanceAssets: 0,
         };
         try {
-            counts.users = await this.dataSource
+            const dashUserQb = this.dataSource
                 .getRepository('users')
                 .createQueryBuilder('user')
-                .where('user.is_active = :isActive', { isActive: 1 })
-                .getCount();
+                .where('user.is_active = :isActive', { isActive: 1 });
+            (0, branch_access_1.applyBranchFilter)({ qb: dashUserQb, entityKey: 'User', branchIds });
+            counts.users = await dashUserQb.getCount();
         }
         catch (e) {
             console.error('Users count error:', e.message);
@@ -361,6 +417,7 @@ let OrganizationService = class OrganizationService {
                 .createQueryBuilder('am')
                 .where('am.is_active = :isActive', { isActive: 1 })
                 .andWhere('am.is_deleted = :isDeleted', { isDeleted: 0 })
+                .andWhere(this.assetMappingScopeSql('am', branchIds))
                 .getCount();
         }
         catch (e) {
@@ -373,6 +430,7 @@ let OrganizationService = class OrganizationService {
                 .where('am.asset_is_active = :isActive', { isActive: 1 })
                 .andWhere('am.asset_is_deleted = :isDeleted', { isDeleted: 0 })
                 .andWhere('am.asset_main_category_id = :catId', { catId: 1 })
+                .andWhere(this.assetMappingScopeSql('am', branchIds))
                 .getCount();
         }
         catch (e) {
@@ -385,6 +443,7 @@ let OrganizationService = class OrganizationService {
                 .where('am.is_active = :isActive', { isActive: 1 })
                 .andWhere('am.is_deleted = :isDeleted', { isDeleted: 0 })
                 .andWhere('am.asset_main_category_id = :catId', { catId: 2 })
+                .andWhere(this.assetMappingScopeSql('am', branchIds))
                 .getCount();
         }
         catch (e) {
@@ -397,6 +456,7 @@ let OrganizationService = class OrganizationService {
                 .where('am.is_active = :isActive', { isActive: 1 })
                 .andWhere('am.is_deleted = :isDeleted', { isDeleted: 0 })
                 .andWhere('am.status_type_id = :statusId', { statusId: 7 })
+                .andWhere(this.assetMappingScopeSql('am', branchIds))
                 .getCount();
         }
         catch (e) {
@@ -409,6 +469,7 @@ let OrganizationService = class OrganizationService {
                 .where('am.is_active = :isActive', { isActive: 1 })
                 .andWhere('am.is_deleted = :isDeleted', { isDeleted: 0 })
                 .andWhere('am.status_type_id = :statusId', { statusId: 1 })
+                .andWhere(this.assetMappingScopeSql('am', branchIds))
                 .getCount();
         }
         catch (e) {
@@ -421,28 +482,35 @@ let OrganizationService = class OrganizationService {
                 .where('am.is_active = :isActive', { isActive: 1 })
                 .andWhere('am.is_deleted = :isDeleted', { isDeleted: 0 })
                 .andWhere('am.status_type_id = :statusId', { statusId: 6 })
+                .andWhere(this.assetMappingScopeSql('am', branchIds))
                 .getCount();
         }
         catch (e) {
             console.error('Maintenance assets count error:', e.message);
         }
         try {
-            counts.branches = await this.dataSource
+            const dashBranchQb = this.dataSource
                 .getRepository('branches')
                 .createQueryBuilder('branch')
-                .where('branch.is_active = :isActive', { isActive: 1 })
-                .getCount();
+                .where('branch.is_active = :isActive', { isActive: 1 });
+            (0, branch_access_1.applyBranchFilter)({ qb: dashBranchQb, entityKey: 'Branch', branchIds });
+            counts.branches = await dashBranchQb.getCount();
         }
         catch (e) {
             console.error('Branches count error:', e.message);
         }
         try {
-            counts.locations = await this.dataSource
+            const dashLocationQb = this.dataSource
                 .getRepository(locations_entity_1.Locations)
                 .createQueryBuilder('location')
                 .where('location.is_active = :isActive', { isActive: 1 })
-                .andWhere('location.is_deleted = :isDeleted', { isDeleted: 0 })
-                .getCount();
+                .andWhere('location.is_deleted = :isDeleted', { isDeleted: 0 });
+            if (this.scopeIntegers(branchIds).length) {
+                dashLocationQb
+                    .innerJoin(location_branch_mapping_entity_1.LocationBranchMapping, 'lbm', 'lbm.location_id = location.location_id AND lbm.is_active = 1 AND lbm.is_deleted = 0')
+                    .andWhere('lbm.branch_id IN (:...branchIds)', { branchIds });
+            }
+            counts.locations = await dashLocationQb.getCount();
         }
         catch (e) {
             console.error('Locations count error:', e.message);
@@ -453,7 +521,7 @@ let OrganizationService = class OrganizationService {
             data: counts,
         };
     }
-    async getDepartmentWiseAssetCounts() {
+    async getDepartmentWiseAssetCounts(branchIds = []) {
         try {
             const data = await this.assetMappingRepository
                 .createQueryBuilder('mapping')
@@ -462,6 +530,7 @@ let OrganizationService = class OrganizationService {
                 .where('mapping.is_active = :isActive', { isActive: 1 })
                 .andWhere('mapping.is_deleted = :isDeleted', { isDeleted: 0 })
                 .andWhere('mapping.department_id IS NOT NULL')
+                .andWhere(this.assetMappingScopeSql('mapping', branchIds))
                 .groupBy('mapping.department_id')
                 .getRawMany();
             const departments = await this.departmentRepository
@@ -490,7 +559,7 @@ let OrganizationService = class OrganizationService {
             };
         }
     }
-    async getStatusWiseAssetCounts() {
+    async getStatusWiseAssetCounts(branchIds = []) {
         try {
             const data = await this.assetMappingRepository
                 .createQueryBuilder('mapping')
@@ -499,6 +568,7 @@ let OrganizationService = class OrganizationService {
                 .addSelect('COUNT(mapping.mapping_id)', 'count')
                 .where('mapping.is_active = :isActive', { isActive: 1 })
                 .andWhere('mapping.is_deleted = :isDeleted', { isDeleted: 0 })
+                .andWhere(this.assetMappingScopeSql('mapping', branchIds))
                 .groupBy('status.status_type_name')
                 .getRawMany();
             const formattedStatusCounts = data.map((row) => ({
@@ -652,7 +722,7 @@ let OrganizationService = class OrganizationService {
         }
         catch (error) {
             console.log(error);
-            throw new common_1.BadRequestException(`Error fetching industry types: ${error.message}`);
+            throw new common_1.BadRequestException(`Error fetching industry types: ${(0, safe_error_message_1.safeErrorMessage)(error)}`);
         }
     }
     getLogoAsBase64(logoPath) {
@@ -803,11 +873,19 @@ let OrganizationService = class OrganizationService {
             throw new common_1.InternalServerErrorException('An error occurred while fetching organizational profiles.');
         }
     }
-    async manageAssetsSidebarCount() {
+    async manageAssetsSidebarCount(branchIds = []) {
+        const transferQb = this.locationTransfer
+            .createQueryBuilder('lt')
+            .where('lt.transfer_status = :pending', { pending: 16 })
+            .andWhere('lt.is_active = :active', { active: 1 })
+            .andWhere('lt.is_deleted = :deleted', { deleted: 0 });
+        (0, branch_access_1.applyBranchFilter)({
+            qb: transferQb,
+            entityKey: 'LocationTransfer',
+            branchIds,
+        });
         const [transferPending,] = await Promise.all([
-            this.locationTransfer.count({
-                where: { transfer_status: 16, is_active: 1, is_deleted: 0 },
-            }),
+            transferQb.getCount(),
         ]);
         const totalPending = transferPending;
         return {
@@ -836,7 +914,7 @@ let OrganizationService = class OrganizationService {
             };
         }
         catch (error) {
-            throw new common_1.BadRequestException(`Error fetching public designations types: ${error.message}`);
+            throw new common_1.BadRequestException(`Error fetching public designations types: ${(0, safe_error_message_1.safeErrorMessage)(error)}`);
         }
     }
     async createDesignations(CreateDesignationDto) {
@@ -849,6 +927,13 @@ let OrganizationService = class OrganizationService {
         ];
         if (designationNamesToProcess.length === 0) {
             return { success: false, message: 'No designations provided' };
+        }
+        const numericOnlyName = designationNamesToProcess.find((name) => {
+            const trimmedName = name.trim();
+            return trimmedName !== '' && Number.isFinite(Number(trimmedName));
+        });
+        if (numericOnlyName) {
+            throw new common_1.BadRequestException('Designation names cannot contain only numbers.');
         }
         try {
             const designationsRepository = this.dataSource.getRepository(designations_entity_1.Designations);
@@ -1037,7 +1122,9 @@ let OrganizationService = class OrganizationService {
             const response = entities.map((designation, index) => ({
                 ...designation,
                 user_count: Number(raw[index]?.user_count || 0),
-                parent_department_name: raw[index]?.department_name || null,
+                canDelete: Number(raw[index]?.user_count || 0) === 0,
+                canDeactivate: Number(raw[index]?.user_count || 0) === 0,
+                parent_department_name: designation.parentDepartment?.department_name ?? null,
                 created_at: raw[index]?.created_at || null,
                 updated_at: raw[index]?.updated_at || null,
             }));
@@ -1054,7 +1141,7 @@ let OrganizationService = class OrganizationService {
         }
         catch (error) {
             console.log(error);
-            throw new common_1.BadRequestException(`Error fetching designations: ${error.message}`);
+            throw new common_1.BadRequestException(`Error fetching designations: ${(0, safe_error_message_1.safeErrorMessage)(error)}`);
         }
     }
     async fetchOrganizationDesignationsDropdown(searchQuery = '') {
@@ -1082,7 +1169,7 @@ let OrganizationService = class OrganizationService {
             }
             catch (error) {
                 console.error(error);
-                throw new common_1.BadRequestException(`Error fetching designations: ${error.message}`);
+                throw new common_1.BadRequestException(`Error fetching designations: ${(0, safe_error_message_1.safeErrorMessage)(error)}`);
             }
         });
     }
@@ -1109,7 +1196,7 @@ let OrganizationService = class OrganizationService {
             }
             catch (error) {
                 console.error(error);
-                throw new common_1.BadRequestException(`Error fetching designations: ${error.message}`);
+                throw new common_1.BadRequestException(`Error fetching designations: ${(0, safe_error_message_1.safeErrorMessage)(error)}`);
             }
         });
     }
@@ -1129,6 +1216,17 @@ let OrganizationService = class OrganizationService {
                 message: 'No matching department found',
             }, common_1.HttpStatus.NOT_FOUND);
         }
+        const activeDesignationCount = await designationRepository.count({
+            where: { parent_department: departmentId, is_active: 1, is_deleted: 0 },
+        });
+        const departmentEmployeeCount = await this.dataSource
+            .getRepository(organizational_user_entity_1.User)
+            .count({
+            where: { department_id: departmentId, is_active: 1, is_deleted: 0 },
+        });
+        if (activeDesignationCount > 0 || departmentEmployeeCount > 0) {
+            throw new common_1.BadRequestException('Department is in use and cannot be deleted (it may be used in other branches).');
+        }
         const inactiveDesignations = await designationRepository.find({
             where: {
                 parent_department: departmentId,
@@ -1137,9 +1235,7 @@ let OrganizationService = class OrganizationService {
             },
         });
         for (const designation of inactiveDesignations) {
-            const employeeCount = await this.dataSource
-                .getRepository(organizational_user_entity_1.User)
-                .count({
+            const employeeCount = await this.dataSource.getRepository(organizational_user_entity_1.User).count({
                 where: {
                     designation_id: designation.designation_id,
                     is_deleted: 0,
@@ -1191,6 +1287,14 @@ let OrganizationService = class OrganizationService {
         });
         if (designationCount > 0) {
             throw new common_1.BadRequestException(`Cannot disable department "${existingDepartment.department_name}" because it has ${designationCount} designation(s).`);
+        }
+        const departmentEmployeeCount = await this.dataSource
+            .getRepository(organizational_user_entity_1.User)
+            .count({
+            where: { department_id: departmentId, is_active: 1, is_deleted: 0 },
+        });
+        if (departmentEmployeeCount > 0) {
+            throw new common_1.BadRequestException(`Cannot disable department "${existingDepartment.department_name}" because it has ${departmentEmployeeCount} employee(s).`);
         }
         existingDepartment.is_active = 0;
         await this.departmentRepository.save(existingDepartment);
@@ -1285,9 +1389,9 @@ let OrganizationService = class OrganizationService {
             message: `Ownership status with ID ${designation_id} has been enabled`,
         };
     }
-    async fetchOrganizationDeparments(searchQuery = '') {
+    async fetchOrganizationDeparments(searchQuery = '', branchIds = []) {
         try {
-            const cacheKey = `organization-deparments:${searchQuery}`;
+            const cacheKey = `organization-deparments:${this.branchScopeKey(branchIds)}:${searchQuery}`;
             const cached = await this.redisService.get(cacheKey);
             if (cached) {
                 console.log('REDIS HIT:ORGNIZATION DEPARTMENTS');
@@ -1295,6 +1399,13 @@ let OrganizationService = class OrganizationService {
             }
             console.log('REDIS MISS:ORGNIZATION DEPARTMENTS');
             console.time('DEPT-1');
+            const scopeIds = this.scopeIntegers(branchIds);
+            const userScopeSql = scopeIds.length
+                ? ` AND user.branch_id IN (${scopeIds.join(',')})`
+                : '';
+            const usrScopeSql = scopeIds.length
+                ? ` AND usr.branch_id IN (${scopeIds.join(',')})`
+                : '';
             const qb = this.dataSource
                 .createQueryBuilder()
                 .select('d.*')
@@ -1306,8 +1417,16 @@ let OrganizationService = class OrganizationService {
                     .from(organizational_user_entity_1.User, 'user')
                     .where('user.department_id = d.department_id')
                     .andWhere('user.is_active = 1')
-                    .andWhere('user.is_deleted = 0');
+                    .andWhere('user.is_deleted = 0' + userScopeSql);
             }, 'employeeCount')
+                .addSelect((subQuery) => {
+                return subQuery
+                    .select('COUNT(*)')
+                    .from(organizational_user_entity_1.User, 'user')
+                    .where('user.department_id = d.department_id')
+                    .andWhere('user.is_active = 1')
+                    .andWhere('user.is_deleted = 0');
+            }, 'employeeCountAll')
                 .addSelect((subQuery) => {
                 return subQuery
                     .select(`
@@ -1322,12 +1441,13 @@ let OrganizationService = class OrganizationService {
                 'updated_at', des.updated_at,
                 'is_active', des.is_active,
                 'is_deleted',des.is_deleted,
+                'can_delete', NOT EXISTS (SELECT 1 FROM users usr WHERE usr.designation_id = des.designation_id AND usr.is_deleted = 0),
                 'employee_count', (
                   SELECT COUNT(*)
                   FROM users usr
                   WHERE usr.designation_id = des.designation_id
                   AND usr.is_active = 1
-                  AND usr.is_deleted = 0
+                  AND usr.is_deleted = 0${usrScopeSql}
                 )
               )
             )
@@ -1372,6 +1492,10 @@ let OrganizationService = class OrganizationService {
                 deleted: r.is_deleted,
                 active: r.is_active,
                 employeeCount: Number(r.employeeCount) || 0,
+                canDelete: (Array.isArray(r.designations) ? r.designations.length : 0) === 0 &&
+                    Number(r.employeeCountAll || 0) === 0,
+                canDeactivate: (Array.isArray(r.designations) ? r.designations.length : 0) === 0 &&
+                    Number(r.employeeCountAll || 0) === 0,
                 designationCount: Array.isArray(r.designations)
                     ? r.designations.length
                     : 0,
@@ -1403,7 +1527,7 @@ let OrganizationService = class OrganizationService {
         }
         catch (error) {
             console.log(error);
-            throw new common_1.BadRequestException(`Error fetching departments: ${error.message}`);
+            throw new common_1.BadRequestException(`Error fetching departments: ${(0, safe_error_message_1.safeErrorMessage)(error)}`);
         }
     }
     async fetchOrganizationDepartmentsDropdown(searchQuery = '') {
@@ -1427,7 +1551,7 @@ let OrganizationService = class OrganizationService {
             }
             catch (error) {
                 console.error(error);
-                throw new common_1.BadRequestException(`Error fetching departments: ${error.message}`);
+                throw new common_1.BadRequestException(`Error fetching departments: ${(0, safe_error_message_1.safeErrorMessage)(error)}`);
             }
         });
     }
@@ -1453,6 +1577,20 @@ let OrganizationService = class OrganizationService {
         ];
         if (departmentNamesToProcess.length === 0) {
             return { success: false, message: 'No departments provided' };
+        }
+        for (const name of trimmedNewNames) {
+            if (!name) {
+                throw new common_1.BadRequestException('Department name is required.');
+            }
+            if (name.length > 50) {
+                throw new common_1.BadRequestException('Department name cannot exceed 50 characters.');
+            }
+            if (!/^[A-Za-z0-9 .,&'()\/-]+$/.test(name)) {
+                throw new common_1.BadRequestException("Department name can only contain letters, numbers, spaces and . , & ' ( ) / -");
+            }
+            if (!/\p{L}/u.test(name)) {
+                throw new common_1.BadRequestException('Department names must contain at least one letter.');
+            }
         }
         try {
             const departmentRepository = this.dataSource.getRepository(department_entity_1.Department);
@@ -1490,7 +1628,7 @@ let OrganizationService = class OrganizationService {
                 const createdUser = await userRepository.findOne({
                     where: { user_id: userId },
                 });
-                console.log('createDepartmentsDto:1 createdUser', createdUser);
+                console.log('createDepartmentsDto:1 createdUser', createdUser?.user_id);
                 for (const department of savedDepartments) {
                     const contextData = {
                         department: {
@@ -1603,6 +1741,7 @@ let OrganizationService = class OrganizationService {
             }
             const [result, total] = await queryBuilder
                 .orderBy('departmentconfig.department_name', 'ASC')
+                .addOrderBy('departmentconfig.departmentId', 'ASC')
                 .skip((page - 1) * limit)
                 .take(limit)
                 .getManyAndCount();
@@ -1620,7 +1759,7 @@ let OrganizationService = class OrganizationService {
         }
         catch (error) {
             console.log(error);
-            throw new common_1.BadRequestException(`Error fetching departments: ${error.message}`);
+            throw new common_1.BadRequestException(`Error fetching departments: ${(0, safe_error_message_1.safeErrorMessage)(error)}`);
         }
     }
     async fetchDepartments(page, limit, searchQuery) {
@@ -1637,6 +1776,7 @@ let OrganizationService = class OrganizationService {
             }
             const [result, total] = await queryBuilder
                 .orderBy('department.created_at', 'DESC')
+                .addOrderBy('department.department_id', 'DESC')
                 .skip((page - 1) * limit)
                 .take(limit)
                 .getManyAndCount();
@@ -1653,7 +1793,7 @@ let OrganizationService = class OrganizationService {
         }
         catch (error) {
             console.log(error);
-            throw new common_1.BadRequestException(`Error fetching departments: ${error.message}`);
+            throw new common_1.BadRequestException(`Error fetching departments: ${(0, safe_error_message_1.safeErrorMessage)(error)}`);
         }
     }
     async getAllorganizationVenders() {
@@ -1671,7 +1811,7 @@ let OrganizationService = class OrganizationService {
         }
         catch (error) {
             console.log(error);
-            throw new common_1.BadRequestException(`Error fetching vendors: ${error.message}`);
+            throw new common_1.BadRequestException(`Error fetching vendors: ${(0, safe_error_message_1.safeErrorMessage)(error)}`);
         }
     }
     async deleteVendorData(deleteVendorDto) {
@@ -1772,7 +1912,7 @@ let OrganizationService = class OrganizationService {
             return {
                 status: 500,
                 message: 'An error occurred while fetching the Vendor',
-                error: error.message,
+                error: (0, safe_error_message_1.safeErrorMessage)(error),
             };
         }
     }
@@ -1858,11 +1998,113 @@ let OrganizationService = class OrganizationService {
     }
     async createNewVendor(payload, userId) {
         try {
+            const vendorName = typeof payload?.vendor_name === 'string'
+                ? payload.vendor_name.trim()
+                : '';
+            const firstName = typeof payload?.vendor_first_name === 'string'
+                ? payload.vendor_first_name.trim()
+                : '';
+            const vendorNamePattern = /^[\p{L}\p{M}\p{N}][\p{L}\p{M}\p{N}\s&'’.,()/#_\-+]*$/u;
+            const personNamePattern = /^[\p{L}\p{M}]+(?:[ '\u2019.-][\p{L}\p{M}]+)*$/u;
+            const hasLetter = /[\p{L}\p{M}]/u;
+            if (vendorName.length < 2) {
+                return {
+                    status: 400,
+                    message: 'Vendor name must be at least 2 characters.',
+                };
+            }
+            if (/^\d+$/.test(vendorName)) {
+                return {
+                    status: 400,
+                    message: 'Vendor name cannot contain numbers only.',
+                };
+            }
+            if (!vendorNamePattern.test(vendorName) || !hasLetter.test(vendorName)) {
+                return {
+                    status: 400,
+                    message: 'Vendor name contains invalid characters.',
+                };
+            }
+            if (firstName.length < 2) {
+                return {
+                    status: 400,
+                    message: 'First name must be at least 2 characters.',
+                };
+            }
+            if (/^\d+$/.test(firstName)) {
+                return {
+                    status: 400,
+                    message: 'First name cannot contain numbers only.',
+                };
+            }
+            if (!personNamePattern.test(firstName)) {
+                return {
+                    status: 400,
+                    message: 'First name contains invalid characters.',
+                };
+            }
+            const vendorCode = payload?.vendor_code == null
+                ? ''
+                : typeof payload.vendor_code === 'string'
+                    ? payload.vendor_code.trim()
+                    : null;
+            if (vendorCode === null) {
+                return {
+                    status: 400,
+                    message: 'Vendor ID contains invalid characters.',
+                };
+            }
+            if (vendorCode && !/^[A-Za-z0-9][A-Za-z0-9._/-]*$/.test(vendorCode)) {
+                return {
+                    status: 400,
+                    message: 'Vendor ID contains invalid characters.',
+                };
+            }
+            const email = payload?.vendor_email == null
+                ? ''
+                : String(payload.vendor_email).trim();
+            if (email && !(0, class_validator_1.isEmail)(email)) {
+                return {
+                    status: 400,
+                    message: 'Please enter a valid email address.',
+                };
+            }
+            for (const [field, label] of [
+                ['vendor_middle_name', 'Middle'],
+                ['vendor_last_name', 'Last'],
+            ]) {
+                const value = payload?.[field];
+                if (value == null || value === '')
+                    continue;
+                if (typeof value !== 'string' ||
+                    value.trim().length < 2 ||
+                    /^\d+$/.test(value.trim()) ||
+                    !personNamePattern.test(value.trim())) {
+                    return {
+                        status: 400,
+                        message: `${label} name contains invalid characters or is too short.`,
+                    };
+                }
+            }
+            const designation = typeof payload?.vendor_degination === 'string'
+                ? payload.vendor_degination.trim()
+                : '';
+            if (designation &&
+                (designation.length < 2 ||
+                    !/^[\p{L}\p{M}\p{N}\s&'’.,()/#\-+:]+$/u.test(designation) ||
+                    !hasLetter.test(designation))) {
+                return {
+                    status: 400,
+                    message: 'Designation contains invalid characters or is too short.',
+                };
+            }
             if (payload.vendor_code) {
-                const cleanCode = payload.vendor_code.trim();
+                const cleanCode = vendorCode;
                 const existingCode = await this.vendorRepository
                     .createQueryBuilder('vendor')
-                    .where('LOWER(TRIM(vendor.vendor_code)) = LOWER(:code)', { code: cleanCode })
+                    .where('LOWER(TRIM(vendor.vendor_code)) = LOWER(:code)', {
+                    code: cleanCode,
+                })
                     .getOne();
                 if (existingCode) {
                     return {
@@ -1875,7 +2117,9 @@ let OrganizationService = class OrganizationService {
                 const cleanName = payload.vendor_name.trim();
                 const existingVendor = await this.vendorRepository
                     .createQueryBuilder('vendor')
-                    .where('LOWER(TRIM(vendor.vendor_name)) = LOWER(:name)', { name: cleanName })
+                    .where('LOWER(TRIM(vendor.vendor_name)) = LOWER(:name)', {
+                    name: cleanName,
+                })
                     .andWhere('vendor.is_deleted = 0')
                     .getOne();
                 if (existingVendor) {
@@ -1889,7 +2133,9 @@ let OrganizationService = class OrganizationService {
                 const cleanEmail = payload.vendor_email.trim();
                 const existingEmail = await this.vendorRepository
                     .createQueryBuilder('vendor')
-                    .where('LOWER(TRIM(vendor.vendor_email)) = LOWER(:email)', { email: cleanEmail })
+                    .where('LOWER(TRIM(vendor.vendor_email)) = LOWER(:email)', {
+                    email: cleanEmail,
+                })
                     .andWhere('vendor.is_deleted = 0')
                     .getOne();
                 if (existingEmail) {
@@ -1903,7 +2149,9 @@ let OrganizationService = class OrganizationService {
                 const cleanContact = payload.vendor_contact_number.trim();
                 const existingMobileNumber = await this.vendorRepository
                     .createQueryBuilder('vendor')
-                    .where('TRIM(vendor.vendor_contact_number) = :contact', { contact: cleanContact })
+                    .where('TRIM(vendor.vendor_contact_number) = :contact', {
+                    contact: cleanContact,
+                })
                     .andWhere('vendor.is_deleted = 0')
                     .getOne();
                 if (existingMobileNumber) {
@@ -2027,7 +2275,9 @@ let OrganizationService = class OrganizationService {
             const cleanEmail = vendor_email.trim();
             const duplicateEmail = await this.vendorRepository
                 .createQueryBuilder('vendor')
-                .where('LOWER(TRIM(vendor.vendor_email)) = LOWER(:email)', { email: cleanEmail })
+                .where('LOWER(TRIM(vendor.vendor_email)) = LOWER(:email)', {
+                email: cleanEmail,
+            })
                 .andWhere('vendor.vendor_id != :vendorId', { vendorId: vendor_id })
                 .andWhere('vendor.is_deleted = 0')
                 .getOne();
@@ -2039,7 +2289,9 @@ let OrganizationService = class OrganizationService {
             const cleanContact = vendor_contact_number.trim();
             const duplicateContact = await this.vendorRepository
                 .createQueryBuilder('vendor')
-                .where('TRIM(vendor.vendor_contact_number) = :contact', { contact: cleanContact })
+                .where('TRIM(vendor.vendor_contact_number) = :contact', {
+                contact: cleanContact,
+            })
                 .andWhere('vendor.vendor_id != :vendorId', { vendorId: vendor_id })
                 .andWhere('vendor.is_deleted = 0')
                 .getOne();
@@ -2055,8 +2307,10 @@ let OrganizationService = class OrganizationService {
         existingVendor.vendor_alternative_contact_number =
             vendor_alternative_contact_number?.trim() || null;
         existingVendor.vendor_email = vendor_email?.trim() || null;
-        existingVendor.vendor_primary_contact = vendor_primary_contact?.trim() || null;
-        existingVendor.vendor_contact_number = vendor_contact_number?.trim() || null;
+        existingVendor.vendor_primary_contact =
+            vendor_primary_contact?.trim() || null;
+        existingVendor.vendor_contact_number =
+            vendor_contact_number?.trim() || null;
         existingVendor.vendor_street = vendor_street?.trim() || null;
         existingVendor.vendor_landmark = vendor_landmark?.trim() || null;
         existingVendor.vendor_city = vendor_city?.trim() || null;
@@ -2140,9 +2394,24 @@ let OrganizationService = class OrganizationService {
             details: results,
         };
     }
+    async getVendorIdsInUseUnscoped(ids) {
+        const list = (ids || [])
+            .map((id) => Number(id))
+            .filter((id) => Number.isFinite(id));
+        if (list.length === 0)
+            return new Set();
+        const rows = await this.vendorRepository.manager.query(`SELECT proc.vendor_id AS id
+         FROM asset_procurements proc
+         JOIN stocks stock ON stock.stock_id = proc.stock_id
+         JOIN asset_stock_serials serial ON serial.stock_id = stock.stock_id AND serial.is_deleted = 0
+        WHERE proc.vendor_id = ANY($1)
+        GROUP BY proc.vendor_id`, [list]);
+        return new Set(rows.map((r) => Number(r.id)));
+    }
     async deactivateVendors(vendorIds, systemUserId) {
         const results = [];
         const vendorsToDeactivate = [];
+        const inUseVendors = await this.getVendorIdsInUseUnscoped(vendorIds);
         for (const id of vendorIds) {
             const vendor = await this.vendorRepository.findOne({
                 where: { vendor_id: id, is_deleted: 0 },
@@ -2161,6 +2430,15 @@ let OrganizationService = class OrganizationService {
                     id,
                     status: 'failed',
                     message: 'Vendor is already inactive.',
+                    name: vendor.vendor_name,
+                });
+                continue;
+            }
+            if (inUseVendors.has(Number(id))) {
+                results.push({
+                    id,
+                    status: 'failed',
+                    message: 'Vendor is in use and cannot be marked inactive (it may be used in other branches).',
                     name: vendor.vendor_name,
                 });
                 continue;
@@ -2364,7 +2642,9 @@ let OrganizationService = class OrganizationService {
                 errorTitle: 'Invalid Selection',
                 error: 'Select Registered or Unregistered',
             });
-            mainSheet.range(`${col['Department']}${startRow}:${col['Department']}${maxRow}`).dataValidation({
+            mainSheet
+                .range(`${col['Department']}${startRow}:${col['Department']}${maxRow}`)
+                .dataValidation({
                 type: 'list',
                 formula1: `Data!$C$1:$C$${departments.length}`,
                 allowBlank: true,
@@ -2372,7 +2652,9 @@ let OrganizationService = class OrganizationService {
                 errorTitle: 'Invalid Selection',
                 error: 'Please select only from dropdown values',
             });
-            mainSheet.range(`${col['State']}${startRow}:${col['State']}${maxRow}`).dataValidation({
+            mainSheet
+                .range(`${col['State']}${startRow}:${col['State']}${maxRow}`)
+                .dataValidation({
                 type: 'list',
                 formula1: `Data!$A$1:$A$${states.length}`,
                 allowBlank: true,
@@ -2380,7 +2662,9 @@ let OrganizationService = class OrganizationService {
                 errorTitle: 'Invalid Selection',
                 error: 'Please select only from dropdown values',
             });
-            mainSheet.range(`${col['Country']}${startRow}:${col['Country']}${maxRow}`).dataValidation({
+            mainSheet
+                .range(`${col['Country']}${startRow}:${col['Country']}${maxRow}`)
+                .dataValidation({
                 type: 'list',
                 formula1: `Data!$B$1:$B$${countries.length}`,
                 allowBlank: true,
@@ -2450,7 +2734,9 @@ let OrganizationService = class OrganizationService {
                     });
                 }
             }
-            mainSheet.range(`${col['Postal Code']}${startRow}:${col['Postal Code']}${maxRow}`).dataValidation({
+            mainSheet
+                .range(`${col['Postal Code']}${startRow}:${col['Postal Code']}${maxRow}`)
+                .dataValidation({
                 type: 'textLength',
                 operator: 'equal',
                 formula1: '6',
@@ -2562,10 +2848,20 @@ let OrganizationService = class OrganizationService {
             count++;
             const rowNo = rowIndex + 1;
             try {
-                dto.vendor_name = dto.vendor_name != null ? String(dto.vendor_name).trim() : '';
-                dto.vendor_first_name = dto.vendor_first_name != null ? String(dto.vendor_first_name).trim() : '';
-                dto.vendor_middle_name = dto.vendor_middle_name != null ? String(dto.vendor_middle_name).trim() : '';
-                dto.vendor_last_name = dto.vendor_last_name != null ? String(dto.vendor_last_name).trim() : '';
+                dto.vendor_name =
+                    dto.vendor_name != null ? String(dto.vendor_name).trim() : '';
+                dto.vendor_first_name =
+                    dto.vendor_first_name != null
+                        ? String(dto.vendor_first_name).trim()
+                        : '';
+                dto.vendor_middle_name =
+                    dto.vendor_middle_name != null
+                        ? String(dto.vendor_middle_name).trim()
+                        : '';
+                dto.vendor_last_name =
+                    dto.vendor_last_name != null
+                        ? String(dto.vendor_last_name).trim()
+                        : '';
                 if (!dto.vendor_name) {
                     throw new common_1.HttpException('Vendor name is required.', common_1.HttpStatus.BAD_REQUEST);
                 }
@@ -2628,8 +2924,12 @@ let OrganizationService = class OrganizationService {
                         throw new common_1.HttpException(`Postal code must be a valid 6-digit number for '${dto.vendor_pincode}'`, common_1.HttpStatus.BAD_REQUEST);
                     }
                 }
-                const gstStatusRaw = String(dto.vendor_gst_status ?? '').trim().toLowerCase();
-                const gstNoRaw = String(dto.vendor_gst_no ?? '').trim().toUpperCase();
+                const gstStatusRaw = String(dto.vendor_gst_status ?? '')
+                    .trim()
+                    .toLowerCase();
+                const gstNoRaw = String(dto.vendor_gst_no ?? '')
+                    .trim()
+                    .toUpperCase();
                 if (!gstStatusRaw) {
                     throw new common_1.HttpException('GST Status is required (Registered or Unregistered)', common_1.HttpStatus.BAD_REQUEST);
                 }
@@ -2699,7 +2999,7 @@ let OrganizationService = class OrganizationService {
                 errorVendors.push({
                     ...dto,
                     row: rowNo,
-                    reason: err.message || 'Unknown error',
+                    reason: (0, safe_error_message_1.safeErrorMessage)(err, 'Unknown error'),
                 });
             }
         }
@@ -2789,7 +3089,7 @@ let OrganizationService = class OrganizationService {
         }
         catch (error) {
             console.log(error);
-            throw new common_1.BadRequestException(`Error fetching vendors: ${error.message}`);
+            throw new common_1.BadRequestException(`Error fetching vendors: ${(0, safe_error_message_1.safeErrorMessage)(error)}`);
         }
     }
     async getAllVendors2(dto, branchIds = []) {
@@ -2816,7 +3116,9 @@ let OrganizationService = class OrganizationService {
             const limit = Math.min(Math.max(Number(dto.pagination?.limit || 10), 1), 100);
             const searchArray = dto.search || [];
             const filters = dto.filters || [];
-            const sortArray = dto.sort || [];
+            const sortArray = (dto.sort || []).map((s) => s?.column === 'vendor_primary_contact'
+                ? { ...s, column: 'primary_contact_sort' }
+                : s);
             const knownTotalRaw = dto?.knownTotal ?? dto?.known_total;
             const knownTotalVal = knownTotalRaw != null && !Number.isNaN(Number(knownTotalRaw))
                 ? Number(knownTotalRaw)
@@ -2919,7 +3221,7 @@ let OrganizationService = class OrganizationService {
                 applySearchAndFilters(countQb);
                 return countQb.getCount();
             }, 30, knownTotalVal);
-            const qb = buildBaseQuery(this.vendorRepository.createQueryBuilder('vendors'));
+            const qb = buildBaseQuery(this.vendorRepository.createQueryBuilder('vendors')).addSelect("CONCAT_WS(' ', vendors.vendor_first_name, vendors.vendor_last_name)", 'vendors_primary_contact_sort');
             applySearchAndFilters(qb);
             const sortableMap = {
                 vendor_id: 'vendors.vendor_id',
@@ -2930,7 +3232,8 @@ let OrganizationService = class OrganizationService {
                 vendor_gst_no: 'vendors.vendor_gst_no',
                 is_active: 'vendors.is_active',
                 created_at: 'vendors.created_at',
-                asset_count: 'vac.asset_count',
+                asset_count: 'COALESCE(vac.asset_count, 0)',
+                primary_contact_sort: "CONCAT_WS(' ', vendors.vendor_first_name, vendors.vendor_last_name)",
             };
             const idColumn = 'vendor_id';
             const idDbColumn = 'vendors.vendor_id';
@@ -2950,13 +3253,13 @@ let OrganizationService = class OrganizationService {
                 const mergedRows = result.entities.map((v, i) => ({
                     ...v,
                     asset_count: Number(result.raw[i]?.vendors_asset_count || 0),
+                    canDelete: Number(result.raw[i]?.vendors_asset_count || 0) === 0,
+                    canDeactivate: Number(result.raw[i]?.vendors_asset_count || 0) === 0,
                 }));
                 const total = mergedRows.length;
                 const response = {
                     success: true,
-                    message: total
-                        ? 'Vendors fetched successfully'
-                        : 'No vendors found',
+                    message: total ? 'Vendors fetched successfully' : 'No vendors found',
                     data: mergedRows,
                     meta: {
                         total,
@@ -3019,6 +3322,9 @@ let OrganizationService = class OrganizationService {
             const mergedRows = result.entities.map((v, i) => ({
                 ...v,
                 asset_count: Number(result.raw[i]?.vendors_asset_count || 0),
+                canDelete: Number(result.raw[i]?.vendors_asset_count || 0) === 0,
+                canDeactivate: Number(result.raw[i]?.vendors_asset_count || 0) === 0,
+                primary_contact_sort: result.raw[i]?.vendors_primary_contact_sort ?? '',
             }));
             const totalPages = total > 0 ? Math.max(1, Math.ceil(total / limit)) : 1;
             let data;
@@ -3070,6 +3376,7 @@ let OrganizationService = class OrganizationService {
                     currentPage: jumpToLast ? totalPages : 1,
                 });
             }
+            data = data.map(({ primary_contact_sort, ...row }) => row);
             const response = {
                 success: true,
                 message: data.length
@@ -3113,7 +3420,7 @@ let OrganizationService = class OrganizationService {
                 }));
             }
             catch (error) {
-                throw new common_1.BadRequestException(`Error fetching vendor dropdown: ${error.message}`);
+                throw new common_1.BadRequestException(`Error fetching vendor dropdown: ${(0, safe_error_message_1.safeErrorMessage)(error)}`);
             }
         });
     }
@@ -3169,11 +3476,11 @@ let OrganizationService = class OrganizationService {
             vendor_name: 'vendors.vendor_name',
             vendor_email: 'vendors.vendor_email',
             vendor_contact_number: 'vendors.vendor_contact_number',
-            vendor_primary_contact: 'vendors.vendor_primary_contact',
+            vendor_primary_contact: "CONCAT_WS(' ', vendors.vendor_first_name, vendors.vendor_last_name)",
             vendor_gst_no: 'vendors.vendor_gst_no',
             is_active: 'vendors.is_active',
             created_at: 'vendors.created_at',
-            asset_count: 'vac.asset_count',
+            asset_count: 'COALESCE(vac.asset_count, 0)',
         };
         (0, keyset_pagination_1.buildKeyset)({
             qb: query,
@@ -3185,21 +3492,22 @@ let OrganizationService = class OrganizationService {
             cursor: null,
             direction: 'next',
         });
-        const results = await query.getMany();
+        const { entities: results, raw: rawRows } = await query.getRawAndEntities();
+        const assetCountById = new Map(rawRows.map((r) => [
+            Number(r.vendors_vendor_id),
+            Number(r.vendors_asset_count) || 0,
+        ]));
         const workbook = await XlsxPopulate.fromBlankAsync();
         const sheet = workbook.sheet(0).name('Vendors');
         const headers = [
-            'Sr No',
-            'Vendor Code',
+            'Vendor ID',
             'Vendor Name',
-            'First Name',
-            'Last Name',
-            'Email',
-            'Mobile',
+            'Primary Contact',
+            'Email ID',
             'GST No',
-            'GST Status',
-            'Status',
+            'Asset Count',
             'Created At',
+            'Status',
         ];
         headers.forEach((h, i) => sheet
             .cell(1, i + 1)
@@ -3207,23 +3515,26 @@ let OrganizationService = class OrganizationService {
             .style({ bold: true }));
         results.forEach((vendor, index) => {
             const row = index + 2;
-            sheet.cell(row, 1).value(index + 1);
-            sheet.cell(row, 2).value(vendor.vendor_code || '');
-            sheet.cell(row, 3).value(vendor.vendor_name || '');
-            sheet.cell(row, 4).value(vendor.vendor_first_name || '');
-            sheet.cell(row, 5).value(vendor.vendor_last_name || '');
-            sheet.cell(row, 6).value(vendor.vendor_email || '');
-            sheet.cell(row, 7).value(vendor.vendor_contact_number || '');
-            sheet.cell(row, 8).value(vendor.vendor_gst_no || '');
-            sheet.cell(row, 9).value(vendor.vendor_gst_status || '');
-            sheet.cell(row, 10).value(vendor.is_active ? 'Active' : 'Inactive');
+            const primaryContact = [vendor.vendor_first_name, vendor.vendor_last_name]
+                .filter(Boolean)
+                .join(' ');
+            sheet.cell(row, 1).value(vendor.vendor_code?.trim() || '--');
+            sheet.cell(row, 2).value(vendor.vendor_name?.trim() || '--');
+            sheet.cell(row, 3).value(primaryContact || '--');
+            sheet.cell(row, 4).value(vendor.vendor_email?.trim() || '--');
+            sheet.cell(row, 5).value(vendor.vendor_gst_no?.trim() || 'Unregistered');
             sheet
-                .cell(row, 11)
+                .cell(row, 6)
+                .value(assetCountById.get(Number(vendor.vendor_id)) ?? 0);
+            sheet
+                .cell(row, 7)
                 .value(vendor.created_at
                 ? new Date(vendor.created_at).toLocaleDateString()
-                : '');
+                : '--');
+            sheet.cell(row, 8).value(vendor.is_active ? 'Active' : 'Inactive');
         });
         headers.forEach((h, i) => sheet.column(i + 1).width(h.length + 10));
+        (0, excel_export_formatting_1.formatExcelTable)(sheet);
         return await workbook.outputAsync();
     }
     async deleteUserManagementData(userIds, orgId) {
@@ -3236,6 +3547,7 @@ let OrganizationService = class OrganizationService {
         const deletedUsers = [];
         const failedUsers = [];
         let deletedUserName = null;
+        const usersWithAssets = await this.getUserIdsWithAssetsUnscoped(userIds);
         for (const user_id of userIds) {
             try {
                 const existingUser = await this.userRepository.findOne({
@@ -3245,6 +3557,13 @@ let OrganizationService = class OrganizationService {
                     failedUsers.push({
                         user_id,
                         message: `User with ID ${user_id} not found`,
+                    });
+                    continue;
+                }
+                if (usersWithAssets.has(Number(user_id))) {
+                    failedUsers.push({
+                        user_id,
+                        message: 'User has assigned assets and cannot be deleted (it may be used in other branches).',
                     });
                     continue;
                 }
@@ -3286,7 +3605,7 @@ let OrganizationService = class OrganizationService {
             catch (error) {
                 failedUsers.push({
                     user_id,
-                    message: `Error deleting user ${user_id}: ${error.message}`,
+                    message: `Error deleting user ${user_id}: ${(0, safe_error_message_1.safeErrorMessage)(error)}`,
                 });
             }
         }
@@ -3392,7 +3711,7 @@ let OrganizationService = class OrganizationService {
             data: roles,
         };
     }
-    async fetchAllUsers2(branch_id, department_id) {
+    async fetchAllUsers2(branch_id, department_id, branchIds = [], loginUserId = null) {
         try {
             let query = this.dataSource
                 .getRepository(organizational_user_entity_1.User)
@@ -3400,6 +3719,10 @@ let OrganizationService = class OrganizationService {
                 .leftJoinAndSelect('users.user_role', 'user_role')
                 .where('users.is_active = 1')
                 .andWhere('users.is_deleted = 0');
+            const scope = this.scopeIntegers(branchIds);
+            if (scope.length) {
+                query = query.andWhere('(users.branch_id IN (:...scopeBranchIds) OR users.register_user_login_id = :scopeLoginId)', { scopeBranchIds: scope, scopeLoginId: loginUserId });
+            }
             if (branch_id) {
                 query = query.andWhere('users.branch_id = :branch_id', { branch_id });
             }
@@ -3416,7 +3739,7 @@ let OrganizationService = class OrganizationService {
         }
         catch (error) {
             console.error('Error fetching users:', error);
-            throw new common_1.BadRequestException(`Error fetching Users: ${error.message}`);
+            throw new common_1.BadRequestException(`Error fetching Users: ${(0, safe_error_message_1.safeErrorMessage)(error)}`);
         }
     }
     async getAllOrganizationBranches() {
@@ -3443,7 +3766,7 @@ let OrganizationService = class OrganizationService {
         }
         catch (error) {
             console.error('Error fetching branches:', error);
-            throw new common_1.BadRequestException(`Error fetching branches: ${error.message}`);
+            throw new common_1.BadRequestException(`Error fetching branches: ${(0, safe_error_message_1.safeErrorMessage)(error)}`);
         }
     }
     async getAllDepartmentAndItsDegination() {
@@ -3483,7 +3806,7 @@ let OrganizationService = class OrganizationService {
         }
         catch (error) {
             console.log(error);
-            throw new common_1.BadRequestException(`Error fetching departments for dropdown: ${error.message}`);
+            throw new common_1.BadRequestException(`Error fetching departments for dropdown: ${(0, safe_error_message_1.safeErrorMessage)(error)}`);
         }
     }
     async getUserImportLocations(branchIds = []) {
@@ -3584,7 +3907,10 @@ let OrganizationService = class OrganizationService {
                 { label: 'Is User Department Head (yes/no)', required: false },
             ];
             if (isCreateMode) {
-                headers.push({ label: 'Password', required: true }, { label: 'Force Password Change on First Login (yes/no)', required: false });
+                headers.push({ label: 'Password', required: true }, {
+                    label: 'Force Password Change on First Login (yes/no)',
+                    required: false,
+                });
             }
             const widths = isCreateMode
                 ? [20, 20, 20, 30, 20, 20, 20, 45, 25, 25, 20, 30, 25, 38]
@@ -3667,7 +3993,9 @@ let OrganizationService = class OrganizationService {
                 col++;
             }
             if (branches.length > 0) {
-                mainSheet.range(`${colMap['Branch']}${DATA_ROW}:${colMap['Branch']}${MAX_ROWS}`).dataValidation({
+                mainSheet
+                    .range(`${colMap['Branch']}${DATA_ROW}:${colMap['Branch']}${MAX_ROWS}`)
+                    .dataValidation({
                     type: 'list',
                     formula1: `Data!$A$1:$A$${branches.length}`,
                     allowBlank: true,
@@ -3677,7 +4005,9 @@ let OrganizationService = class OrganizationService {
                 });
             }
             if (departmentNames.length > 0) {
-                mainSheet.range(`${colMap['Department']}${DATA_ROW}:${colMap['Department']}${MAX_ROWS}`).dataValidation({
+                mainSheet
+                    .range(`${colMap['Department']}${DATA_ROW}:${colMap['Department']}${MAX_ROWS}`)
+                    .dataValidation({
                     type: 'list',
                     formula1: `Data!$B$1:$B$${departmentNames.length}`,
                     allowBlank: true,
@@ -3687,10 +4017,12 @@ let OrganizationService = class OrganizationService {
                 });
             }
             if (roles.length > 0) {
-                mainSheet.range(`${colMap['Role']}${DATA_ROW}:${colMap['Role']}${MAX_ROWS}`).dataValidation({
+                mainSheet
+                    .range(`${colMap['Role']}${DATA_ROW}:${colMap['Role']}${MAX_ROWS}`)
+                    .dataValidation({
                     type: 'list',
                     formula1: `Data!$C$1:$C$${roles.length}`,
-                    allowBlank: true,
+                    allowBlank: false,
                     showErrorMessage: true,
                     errorTitle: 'Invalid Selection',
                     error: 'Please select only from dropdown values',
@@ -3738,7 +4070,9 @@ let OrganizationService = class OrganizationService {
                     });
                 }
             }
-            mainSheet.range(`${colMap['Is User Department Head (yes/no)']}${DATA_ROW}:${colMap['Is User Department Head (yes/no)']}${MAX_ROWS}`).dataValidation({
+            mainSheet
+                .range(`${colMap['Is User Department Head (yes/no)']}${DATA_ROW}:${colMap['Is User Department Head (yes/no)']}${MAX_ROWS}`)
+                .dataValidation({
                 type: 'list',
                 formula1: `"yes,no"`,
                 allowBlank: true,
@@ -3746,7 +4080,8 @@ let OrganizationService = class OrganizationService {
                 errorTitle: 'Invalid Selection',
                 error: 'Please select only from dropdown values',
             });
-            if (isCreateMode && colMap['Force Password Change on First Login (yes/no)']) {
+            if (isCreateMode &&
+                colMap['Force Password Change on First Login (yes/no)']) {
                 mainSheet
                     .range(`${colMap['Force Password Change on First Login (yes/no)']}${DATA_ROW}:${colMap['Force Password Change on First Login (yes/no)']}${MAX_ROWS}`)
                     .dataValidation({
@@ -3799,13 +4134,6 @@ let OrganizationService = class OrganizationService {
                         error: 'Password must be at least 8 characters long',
                     });
                 }
-                mainSheet.cell(`${colMap['Role']}${r}`).dataValidation({
-                    type: 'custom',
-                    formula1: `=LEN(${colMap['Role']}${r})>0`,
-                    showErrorMessage: true,
-                    errorTitle: 'Required',
-                    error: 'Role is required',
-                });
             }
             dataSheet.hidden(true);
             return await workbook.outputAsync();
@@ -3815,7 +4143,7 @@ let OrganizationService = class OrganizationService {
             throw new Error('Failed to generate Excel user template');
         }
     }
-    async exportFilteredExcelForUsers(dto) {
+    async exportFilteredExcelForUsers(dto, branchIds = [], loginUserId = null) {
         try {
             const searchArray = dto.search || [];
             const filters = dto.filters || [];
@@ -3832,18 +4160,33 @@ let OrganizationService = class OrganizationService {
                 .leftJoinAndSelect('user.location', 'location')
                 .leftJoinAndSelect('user.userLogintable', 'publicLogin')
                 .where('user.is_deleted = 0');
+            const exportScope = this.scopeIntegers(branchIds);
+            if (exportScope.length) {
+                query.andWhere('(user.branch_id IN (:...exportScopeBranchIds) OR user.register_user_login_id = :exportScopeLoginId)', {
+                    exportScopeBranchIds: exportScope,
+                    exportScopeLoginId: loginUserId,
+                });
+            }
             if (isSelectAll) {
                 if (excludeIds.length) {
-                    const numericExcludeIds = excludeIds.map(Number).filter((n) => !isNaN(n));
+                    const numericExcludeIds = excludeIds
+                        .map(Number)
+                        .filter((n) => !isNaN(n));
                     if (numericExcludeIds.length) {
-                        query.andWhere('user.user_id NOT IN (:...numericExcludeIds)', { numericExcludeIds });
+                        query.andWhere('user.user_id NOT IN (:...numericExcludeIds)', {
+                            numericExcludeIds,
+                        });
                     }
                 }
             }
             else if (selectedIds.length) {
-                const numericSelectedIds = selectedIds.map(Number).filter((n) => !isNaN(n));
+                const numericSelectedIds = selectedIds
+                    .map(Number)
+                    .filter((n) => !isNaN(n));
                 if (numericSelectedIds.length) {
-                    query.andWhere('user.user_id IN (:...numericSelectedIds)', { numericSelectedIds });
+                    query.andWhere('user.user_id IN (:...numericSelectedIds)', {
+                        numericSelectedIds,
+                    });
                 }
             }
             searchArray.forEach((s, index) => {
@@ -3908,7 +4251,7 @@ let OrganizationService = class OrganizationService {
                 }
             }
             const sortableMap = {
-                user_name: 'user.first_name',
+                user_name: `concat_ws(' ', NULLIF(user.first_name, ''), NULLIF(user.last_name, ''))`,
                 first_name: 'user.first_name',
                 last_name: 'user.last_name',
                 users_business_email: 'user.users_business_email',
@@ -3917,7 +4260,6 @@ let OrganizationService = class OrganizationService {
                 phone: 'user.phone_number',
                 emp_id: 'user.emp_id',
                 is_active: 'user.is_active',
-                status: 'user.is_active',
                 created_at: 'user.created_at',
                 role: 'role.role_name',
                 role_id: 'role.role_name',
@@ -3925,14 +4267,34 @@ let OrganizationService = class OrganizationService {
                 department_id: 'department.department_name',
                 branch: 'branch.branch_name',
                 branch_id: 'branch.branch_name',
+                location: 'location.location_name',
+                asset_count: `(SELECT COUNT(asset_sort.mapping_id)
+          FROM asset_mapping asset_sort
+          WHERE asset_sort.target_type = :assetSortTargetType
+            AND asset_sort.target_id = "user"."user_id"
+            AND asset_sort.is_deleted = 0
+            AND asset_sort.is_active = 1)`,
+                status: `(CASE
+          WHEN user.is_active = 0 THEN 'INACTIVE'
+          WHEN publicLogin.invite_status = '${register_user_login_entity_1.InviteStatus.ACCEPTED}' THEN 'ACTIVE'
+          WHEN publicLogin.invite_status = '${register_user_login_entity_1.InviteStatus.EXPIRED}'
+            OR (publicLogin.invite_status = '${register_user_login_entity_1.InviteStatus.INVITED}' AND publicLogin.invite_expires_at < NOW()) THEN 'REINVITE'
+          WHEN publicLogin.invite_status = '${register_user_login_entity_1.InviteStatus.INVITED}' THEN 'INVITED'
+          ELSE 'ACTIVE'
+        END)`,
+                last_login: 'user.last_login',
             };
             if (sortArray.length > 0) {
+                if (sortArray.some((sort) => sort.column === 'asset_count')) {
+                    query.setParameter('assetSortTargetType', asset_mapping_entity_1.AssignTargetType.USER);
+                }
                 sortArray.forEach((s) => {
                     if (!s.column)
                         return;
-                    const dbCol = sortableMap[s.column] || (s.column.includes('.') ? s.column : `user.${s.column}`);
-                    query.addOrderBy(dbCol, s.order?.toUpperCase() === 'DESC' ? 'DESC' : 'ASC');
+                    const dbCol = sortableMap[s.column] || 'user.first_name';
+                    query.addOrderBy(dbCol, (0, keyset_pagination_1.statusSortOrder)(dbCol, s.order?.toUpperCase() === 'DESC' ? 'DESC' : 'ASC'), s.order?.toUpperCase() === 'DESC' ? 'NULLS LAST' : 'NULLS FIRST');
                 });
+                query.addOrderBy('user.user_id', sortArray[0]?.order?.toUpperCase() === 'DESC' ? 'DESC' : 'ASC');
             }
             else {
                 query.orderBy('user.first_name', 'ASC');
@@ -4002,7 +4364,22 @@ let OrganizationService = class OrganizationService {
                     .value(user.user_designation?.designation_name || '');
                 sheet.cell(index + 2, 11).value(user.user_role?.role_name || '');
                 sheet.cell(index + 2, 12).value(assetCountMap[user.user_id] || 0);
-                sheet.cell(index + 2, 13).value(user.is_active ? 'Active' : 'Inactive');
+                const login = user.userLogintable;
+                const inviteExpired = login?.invite_status === register_user_login_entity_1.InviteStatus.EXPIRED ||
+                    (login?.invite_status === register_user_login_entity_1.InviteStatus.INVITED &&
+                        !!login.invite_expires_at &&
+                        new Date(login.invite_expires_at) < new Date());
+                sheet
+                    .cell(index + 2, 13)
+                    .value(!user.is_active
+                    ? 'Inactive'
+                    : login?.invite_status === register_user_login_entity_1.InviteStatus.ACCEPTED
+                        ? 'Active'
+                        : inviteExpired
+                            ? 'Reinvite'
+                            : login?.invite_status === register_user_login_entity_1.InviteStatus.INVITED
+                                ? 'Invited'
+                                : 'Active');
                 sheet
                     .cell(index + 2, 14)
                     .value(user.created_at ? new Date(user.created_at).toLocaleString() : '');
@@ -4011,11 +4388,12 @@ let OrganizationService = class OrganizationService {
                     .value(user.last_login ? new Date(user.last_login).toLocaleString() : '');
             });
             headers.forEach((_, i) => sheet.column(i + 1).width(headers[i].length + 10));
+            (0, excel_export_formatting_1.formatExcelTable)(sheet);
             return await workbook.outputAsync();
         }
         catch (error) {
             console.error('Error exporting users:', error);
-            throw new common_1.BadRequestException(`Error exporting users: ${error.message}`);
+            throw new common_1.BadRequestException(`Error exporting users: ${(0, safe_error_message_1.safeErrorMessage)(error)}`);
         }
     }
     async assertCallerPermission(req, attrKey, message) {
@@ -4171,6 +4549,7 @@ let OrganizationService = class OrganizationService {
         await this.registerUser.query(`UPDATE public.sessions
           SET is_active = false, force_logout = true, logout_at = NOW(), refresh_token = NULL
         WHERE user_id = $1 AND is_active = true`, [loginUser.user_id]);
+        (0, socket_revoke_1.revokeSockets)({ systemUserId: loginUser.user_id });
         const org = await this.registerOrganization.findOne({
             where: { organization_id: loginUser.organization_id },
         });
@@ -4247,7 +4626,11 @@ let OrganizationService = class OrganizationService {
                 : Array.isArray(dto?.ids)
                     ? dto.ids
                     : [];
-            return ids.map(Number).filter((id) => !Number.isNaN(id));
+            const explicitIds = ids
+                .map(Number)
+                .filter((id) => !Number.isNaN(id));
+            this.assertBranchesWithinScope(explicitIds, branchIds);
+            return explicitIds;
         }
         const qb = this.branchRepository
             .createQueryBuilder('branch')
@@ -4304,7 +4687,11 @@ let OrganizationService = class OrganizationService {
                 : Array.isArray(dto?.ids)
                     ? dto.ids
                     : [];
-            return ids.map(Number).filter((id) => !Number.isNaN(id));
+            const explicitIds = ids
+                .map(Number)
+                .filter((id) => !Number.isNaN(id));
+            await this.assertUsersWithinBranchScope(explicitIds, branchIds, loginUserId);
+            return explicitIds;
         }
         const qb = this.userRepository
             .createQueryBuilder('user')
@@ -4405,7 +4792,7 @@ let OrganizationService = class OrganizationService {
         }
         try {
             const cacheKey = (0, cache_service_helper_1.buildListCacheKey)({
-                prefix: 'organization-users',
+                prefix: `organization-users:${this.branchScopeKey(branchIds)}`,
                 dto: dto,
                 schema: dto.schema,
                 login_user_id: dto.login_user_id,
@@ -4516,6 +4903,7 @@ let OrganizationService = class OrganizationService {
                     'user.user_id',
                     'user.first_name',
                     'user.last_name',
+                    'user.profile_image',
                     'user.users_business_email',
                     'user.phone_number',
                     'user.last_login',
@@ -4567,7 +4955,7 @@ let OrganizationService = class OrganizationService {
             applySearchAndFilters(qb);
             console.timeEnd('QB-BUILD');
             const sortableMap = {
-                user_name: 'user.first_name',
+                user_name: `concat_ws(' ', NULLIF(user.first_name, ''), NULLIF(user.last_name, ''))`,
                 first_name: 'user.first_name',
                 last_name: 'user.last_name',
                 users_business_email: 'user.users_business_email',
@@ -4583,12 +4971,25 @@ let OrganizationService = class OrganizationService {
                 department_id: 'department.department_name',
                 branch: 'branch.branch_name',
                 branch_id: 'branch.branch_name',
+                location_sort: 'location.location_name',
+                asset_count: `(SELECT COUNT(am.mapping_id) FROM asset_mapping am
+          WHERE am.target_type = '${asset_mapping_entity_1.AssignTargetType.USER}' AND am.target_id = "user"."user_id"
+            AND am.is_deleted = 0 AND am.is_active = 1)`,
+                status_sort: `(CASE
+          WHEN user.is_active = 0 THEN 'INACTIVE'
+          WHEN publicLogin.invite_status = '${register_user_login_entity_1.InviteStatus.ACCEPTED}' THEN 'ACTIVE'
+          WHEN publicLogin.invite_status = '${register_user_login_entity_1.InviteStatus.EXPIRED}'
+            OR (publicLogin.invite_status = '${register_user_login_entity_1.InviteStatus.INVITED}' AND publicLogin.invite_expires_at < NOW()) THEN 'REINVITE'
+          WHEN publicLogin.invite_status = '${register_user_login_entity_1.InviteStatus.INVITED}' THEN 'INVITED'
+          ELSE 'ACTIVE'
+        END)`,
+                last_login: 'user.last_login',
             };
             const idColumn = 'user_id';
             const idDbColumn = 'user.user_id';
             const defaultSort = { column: 'first_name', order: 'ASC' };
             const sortValueResolvers = {
-                user_name: (u) => u.first_name ?? null,
+                user_name: (u) => [u.first_name, u.last_name].filter(Boolean).join(' '),
                 first_name: (u) => u.first_name ?? null,
                 last_name: (u) => u.last_name ?? null,
                 users_business_email: (u) => u.users_business_email ?? null,
@@ -4604,13 +5005,22 @@ let OrganizationService = class OrganizationService {
                 department_id: (u) => u.user_department?.department_name ?? null,
                 branch: (u) => u.user_branch?.branch_name ?? null,
                 branch_id: (u) => u.user_branch?.branch_name ?? null,
+                location_sort: (u) => u.location?.location_name ?? null,
+                asset_count: (u) => assetCountMap[u.user_id] || 0,
+                status_sort: (u) => sortStateOf(u),
+                last_login: (u) => u.last_login ?? null,
             };
+            const SORT_ALIASES = {
+                location: 'location_sort',
+                status: 'status_sort',
+            };
+            const userSort = (sortArray || []).map((s) => SORT_ALIASES[s?.column] ? { ...s, column: SORT_ALIASES[s.column] } : s);
             let plan;
             if (jumpToLast) {
                 plan = (0, keyset_pagination_1.buildKeyset)({
                     qb,
                     columnMap: sortableMap,
-                    sort: sortArray,
+                    sort: userSort,
                     defaultSort,
                     idColumn,
                     idDbColumn,
@@ -4622,7 +5032,7 @@ let OrganizationService = class OrganizationService {
                 plan = (0, keyset_pagination_1.buildKeyset)({
                     qb,
                     columnMap: sortableMap,
-                    sort: sortArray,
+                    sort: userSort,
                     defaultSort,
                     idColumn,
                     idDbColumn,
@@ -4635,7 +5045,7 @@ let OrganizationService = class OrganizationService {
                 plan = (0, keyset_pagination_1.buildKeyset)({
                     qb,
                     columnMap: sortableMap,
-                    sort: sortArray,
+                    sort: userSort,
                     defaultSort,
                     idColumn,
                     idDbColumn,
@@ -4668,6 +5078,22 @@ let OrganizationService = class OrganizationService {
             console.time('RESPONSE-MAPPING');
             const resolveSortValue = sortValueResolvers[plan.sortColumn] ??
                 ((u) => u[plan.sortColumn] ?? null);
+            function sortStateOf(u) {
+                const st = u.userLogintable?.invite_status;
+                const exp = u.userLogintable?.invite_expires_at
+                    ? new Date(u.userLogintable.invite_expires_at)
+                    : null;
+                if (u.is_active === 0)
+                    return 'INACTIVE';
+                if (st === register_user_login_entity_1.InviteStatus.ACCEPTED)
+                    return 'ACTIVE';
+                if (st === register_user_login_entity_1.InviteStatus.EXPIRED ||
+                    (st === register_user_login_entity_1.InviteStatus.INVITED && exp && exp < new Date()))
+                    return 'REINVITE';
+                if (st === register_user_login_entity_1.InviteStatus.INVITED)
+                    return 'INVITED';
+                return 'ACTIVE';
+            }
             const mergedRows = entities.map((user) => {
                 const inviteStatus = user.userLogintable?.invite_status;
                 const inviteExpiresAt = user.userLogintable?.invite_expires_at
@@ -4697,8 +5123,11 @@ let OrganizationService = class OrganizationService {
                     user_state,
                     invite_status: effectiveInviteStatus,
                     invite_expires_at: inviteExpiresAt,
-                    canReinvite: !isAccepted && (user_state === 'INVITED' || user_state === 'EXPIRED'),
+                    canReinvite: !isAccepted &&
+                        (user_state === 'INVITED' || user_state === 'EXPIRED'),
                     asset_count: assetCountMap[user.user_id] || 0,
+                    canDelete: !((assetCountMap[user.user_id] || 0) > 0),
+                    canDeactivate: !((assetCountMap[user.user_id] || 0) > 0),
                     [plan.sortColumn]: resolveSortValue(user),
                 };
             });
@@ -4753,6 +5182,10 @@ let OrganizationService = class OrganizationService {
                     currentPage: jumpToLast ? totalPages : 1,
                 });
             }
+            if (plan.sortColumn === 'location_sort' ||
+                plan.sortColumn === 'status_sort') {
+                data = data.map(({ [plan.sortColumn]: _cursorOnly, ...row }) => row);
+            }
             const response = {
                 success: true,
                 message: data.length
@@ -4767,7 +5200,7 @@ let OrganizationService = class OrganizationService {
         }
         catch (error) {
             console.error('fetchOrganizationUsers ERROR:', error);
-            throw new common_1.BadRequestException(error.message);
+            throw new common_1.BadRequestException((0, safe_error_message_1.safeErrorMessage)(error));
         }
     }
     async fetchSingleUsersData(user_id) {
@@ -4823,7 +5256,7 @@ let OrganizationService = class OrganizationService {
             return {
                 status: 500,
                 message: 'An error occurred while fetching the user',
-                error: error.message,
+                error: (0, safe_error_message_1.safeErrorMessage)(error),
             };
         }
     }
@@ -4886,20 +5319,32 @@ let OrganizationService = class OrganizationService {
             return {
                 status: 500,
                 message: 'An error occurred while fetching the user',
-                error: error.message,
+                error: (0, safe_error_message_1.safeErrorMessage)(error),
             };
         }
     }
+    async saveUserProfileImageBase64(base64, verifiedOrgId) {
+        if (!(0, tenant_uploads_1.isValidOrgId)(verifiedOrgId)) {
+            throw new common_1.ForbiddenException('Your organization could not be verified for this upload.');
+        }
+        const clean = String(base64 ?? '').replace(/^data:[^;]+;base64,/, '');
+        if (clean.length > USER_PROFILE_IMAGE_MAX_BYTES * 1.4) {
+            throw new common_1.BadRequestException('Profile image is too large.');
+        }
+        const saved = await (0, tenant_uploads_1.saveTenantBuffer)(Buffer.from(clean, 'base64'), {
+            orgId: verifiedOrgId,
+            prefix: 'user',
+            allowedExtensions: ['png', 'jpg', 'webp', 'gif', 'svg'],
+            maxBytes: USER_PROFILE_IMAGE_MAX_BYTES,
+        });
+        return saved.storedPath;
+    }
     async uploadUserProfileImage(file) {
         try {
-            const uploadDir = path_1.default.join(process.cwd(), 'uploads', 'user-profile');
-            if (!fs.existsSync(uploadDir)) {
-                fs.mkdirSync(uploadDir, { recursive: true });
+            const dbPath = file?.storedPath;
+            if (!dbPath) {
+                throw new common_1.BadRequestException('No valid image was received.');
             }
-            const fileName = `user-${Date.now()}-${file.originalname}`;
-            const fullPath = path_1.default.join(uploadDir, fileName);
-            fs.writeFileSync(fullPath, file.buffer);
-            const dbPath = `/uploads/user-profile/${fileName}`;
             return {
                 status: common_1.HttpStatus.OK,
                 message: 'Profile image uploaded successfully',
@@ -4911,7 +5356,7 @@ let OrganizationService = class OrganizationService {
             throw error;
         }
     }
-    async createNewUser(payload, organizationId, createdBy) {
+    async createNewUser(payload, organizationId, createdBy, verifiedOrgId) {
         const tenantSchema = this.requestContext.get('schema');
         if (!tenantSchema || !/^org_[A-Za-z0-9_]+$/.test(tenantSchema)) {
             throw new common_1.HttpException({
@@ -5087,16 +5532,7 @@ let OrganizationService = class OrganizationService {
             let profileImagePath = null;
             if (payload.documents?.[0]?.base64) {
                 try {
-                    const uploadDir = path_1.default.join(process.cwd(), 'uploads', 'user-profile');
-                    if (!fs.existsSync(uploadDir)) {
-                        fs.mkdirSync(uploadDir, { recursive: true });
-                    }
-                    const base64String = payload.documents[0].base64.replace(/^data:[^;]+;base64,/, '');
-                    const ext = (payload.documents[0].type || 'image/png').split('/')[1] || 'png';
-                    const fileName = `user-${Date.now()}.${ext}`;
-                    const fullPath = path_1.default.join(uploadDir, fileName);
-                    fs.writeFileSync(fullPath, Buffer.from(base64String, 'base64'));
-                    profileImagePath = `/uploads/user-profile/${fileName}`;
+                    profileImagePath = await this.saveUserProfileImageBase64(payload.documents[0].base64, verifiedOrgId);
                     console.log('✅ Profile image saved:', profileImagePath);
                 }
                 catch (err) {
@@ -5211,7 +5647,7 @@ let OrganizationService = class OrganizationService {
                     temp_password: payload.password || null,
                 },
             };
-            console.log('📧 Sending user invite notification:', contextData);
+            console.log('📧 Sending user invite notification for user:', savedUser.user_id);
             await this.notificationHelper.triggerEventNotification({
                 eventId: EVENT_ID,
                 contextData,
@@ -5235,12 +5671,13 @@ let OrganizationService = class OrganizationService {
         const userLogin = await this.registerUser.findOne({
             where: { user_id: public_user_id },
         });
-        console.log('[STEP 3] user found:', userLogin);
+        console.log('[STEP 3] user found:', userLogin?.user_id);
         if (!userLogin) {
             throw new common_1.NotFoundException('User not found');
         }
         console.log('[STEP 4] invite status:', userLogin.invite_status);
-        if (userLogin.passwordSet === true || userLogin.invite_status === register_user_login_entity_1.InviteStatus.ACCEPTED) {
+        if (userLogin.passwordSet === true ||
+            userLogin.invite_status === register_user_login_entity_1.InviteStatus.ACCEPTED) {
             console.log('[STEP 4 BLOCKED] already accepted');
             throw new common_1.BadRequestException('User already accepted invite');
         }
@@ -5302,7 +5739,7 @@ let OrganizationService = class OrganizationService {
             console.error(`[FAILED] Reinvite notification for user ${payload.userLogin.user_id}`, err);
         }
     }
-    async updateUserManagementData(payload) {
+    async updateUserManagementData(payload, verifiedOrgId) {
         const { userId: user_id, first_name, emp_id, middle_name, last_name, phone_number, users_business_email, role_id, department_id, designation_id, branch_id, location_id, branch, street, landmark, city, state, country, zip, is_active, is_department_head, branch_access, } = payload;
         if (!user_id || !first_name) {
             throw new common_1.HttpException({
@@ -5377,16 +5814,7 @@ let OrganizationService = class OrganizationService {
         let profileImagePath = existingUser.profile_image || null;
         if (payload.documents?.[0]?.base64) {
             try {
-                const uploadDir = path_1.default.join(process.cwd(), 'uploads', 'user-profile');
-                if (!fs.existsSync(uploadDir)) {
-                    fs.mkdirSync(uploadDir, { recursive: true });
-                }
-                const base64String = payload.documents[0].base64.replace(/^data:[^;]+;base64,/, '');
-                const ext = (payload.documents[0].type || 'image/png').split('/')[1] || 'png';
-                const fileName = `user-${Date.now()}.${ext}`;
-                const fullPath = path_1.default.join(uploadDir, fileName);
-                fs.writeFileSync(fullPath, Buffer.from(base64String, 'base64'));
-                profileImagePath = `/uploads/user-profile/${fileName}`;
+                profileImagePath = await this.saveUserProfileImageBase64(payload.documents[0].base64, verifiedOrgId);
                 console.log('✅ Profile image saved:', profileImagePath);
             }
             catch (err) {
@@ -5435,9 +5863,7 @@ let OrganizationService = class OrganizationService {
             this.redisService.delByPattern('organization-designation:*'),
             this.redisService.delByPattern('organization-profile:*'),
         ]);
-        await Promise.all([
-            this.dropdownCache.invalidate(dropdown_entities_1.DROPDOWN.USER)
-        ]);
+        await Promise.all([this.dropdownCache.invalidate(dropdown_entities_1.DROPDOWN.USER)]);
         return {
             status: common_1.HttpStatus.OK,
             message: 'User updated successfully',
@@ -5468,7 +5894,7 @@ let OrganizationService = class OrganizationService {
                 updated.push({ user_id: id, status: 'activated' });
             }
             catch (error) {
-                failed.push({ user_id: id, message: error.message });
+                failed.push({ user_id: id, message: (0, safe_error_message_1.safeErrorMessage)(error) });
             }
         }
         const message = userIds.length === 1 && activatedUserName
@@ -5486,11 +5912,29 @@ let OrganizationService = class OrganizationService {
             data: { updated, failed },
         };
     }
+    async getUserIdsWithAssetsUnscoped(userIds) {
+        const list = (userIds || [])
+            .map((id) => Number(id))
+            .filter((id) => Number.isFinite(id));
+        if (list.length === 0)
+            return new Set();
+        const rows = await this.assetMappingRepository
+            .createQueryBuilder('am')
+            .select('am.target_id', 'user_id')
+            .where('am.target_type = :type', { type: asset_mapping_entity_1.AssignTargetType.USER })
+            .andWhere('am.target_id IN (:...userIds)', { userIds: list })
+            .andWhere('am.is_deleted = 0')
+            .andWhere('am.is_active = 1')
+            .groupBy('am.target_id')
+            .getRawMany();
+        return new Set(rows.map((r) => Number(r.user_id)));
+    }
     async deactivateUsers(userIds, systemUserId) {
         const updated = [];
         const failed = [];
         let deactivatedUserName = null;
         const USER_DEACTIVATION_EVENT_ID = 35;
+        const usersWithAssets = await this.getUserIdsWithAssetsUnscoped(userIds);
         const updatedUser = await this.userRepository.findOne({
             where: { register_user_login_id: systemUserId },
         });
@@ -5505,6 +5949,13 @@ let OrganizationService = class OrganizationService {
                 }
                 if (userIds.length === 1) {
                     deactivatedUserName = `${user.first_name}${user.last_name ? ' ' + user.last_name : ''}`;
+                }
+                if (usersWithAssets.has(Number(id))) {
+                    failed.push({
+                        user_id: id,
+                        message: 'User has assigned assets and cannot be marked inactive (it may be used in other branches).',
+                    });
+                    continue;
                 }
                 user.is_active = 0;
                 await this.userRepository.save(user);
@@ -5527,23 +5978,27 @@ let OrganizationService = class OrganizationService {
                         recipient_email: user.users_business_email,
                     });
                 }
-                await this.notificationHelper.triggerEventNotification({
-                    eventId: USER_DEACTIVATION_EVENT_ID,
-                    contextData,
-                    recipients,
-                    meta: {
-                        trace_id: `user-${user.user_id}`,
-                    },
+                setImmediate(() => {
+                    this.notificationHelper
+                        .triggerEventNotification({
+                        eventId: USER_DEACTIVATION_EVENT_ID,
+                        contextData,
+                        recipients,
+                        meta: {
+                            trace_id: `user-${user.user_id}`,
+                        },
+                    })
+                        .catch((err) => console.error('User deactivation notification failed:', err));
                 });
-                console.log('REDIS UPDATE:USER-DEACTIVE');
-                await this.redisService.delByPattern('organization-users:*');
-                this.redisService.delByPattern('orgnizationprofile-getcounts:*');
             }
             catch (error) {
-                failed.push({ user_id: id, message: error.message });
+                failed.push({ user_id: id, message: (0, safe_error_message_1.safeErrorMessage)(error) });
             }
         }
         if (updated.length > 0) {
+            console.log('REDIS UPDATE:USER-DEACTIVE');
+            await this.redisService.delByPattern('organization-users:*');
+            this.redisService.delByPattern('orgnizationprofile-getcounts:*');
             await this.dropdownCache.invalidate(dropdown_entities_1.DROPDOWN.USER);
         }
         const message = userIds.length === 1 && deactivatedUserName
@@ -5619,6 +6074,7 @@ let OrganizationService = class OrganizationService {
         };
     }
     async createBranch(payload, organizationId, createdBy, req) {
+        const verifiedOrgId = req?.authContext?.organizationId;
         let count = 1;
         console.log('branch add:', payload);
         const userId = await this.getUserByPublicID(createdBy);
@@ -5705,7 +6161,7 @@ let OrganizationService = class OrganizationService {
                     'storage',
                     'desk',
                     'branch',
-                    'head_office'
+                    'head_office',
                 ],
             ]);
             const typeIdMap = {};
@@ -5833,7 +6289,9 @@ let OrganizationService = class OrganizationService {
             const branchCode = `BR-${String(lastCount + 1).padStart(3, '0')}`;
             console.log('SPS', count++);
             const newBranch = queryRunner.manager.create(branches_entity_1.Branch, {
-                ...(deletedBranch ? { branch_id: Number(deletedBranch.branch_id) } : {}),
+                ...(deletedBranch
+                    ? { branch_id: Number(deletedBranch.branch_id) }
+                    : {}),
                 branch_code: deletedBranch?.branch_code || branchCode,
                 branch_name: payload.branch_name,
                 contact_number: this.sanitize(payload.contact_number),
@@ -5849,7 +6307,9 @@ let OrganizationService = class OrganizationService {
                 location_id: this.sanitize(payload.location_id),
                 gst_no: this.sanitize(payload.gstNo),
                 alternative_contact_number: this.sanitize(payload.alternative_contact_number),
-                occupancy_type_code: isHeadBranch ? 'head_office' : (payload.occupancy_type?.trim() || null),
+                occupancy_type_code: isHeadBranch
+                    ? 'head_office'
+                    : payload.occupancy_type?.trim() || null,
                 established_date: this.sanitize(payload.established_date) ?? new Date(),
                 created_by: userId ?? null,
                 is_active: 1,
@@ -6037,10 +6497,7 @@ let OrganizationService = class OrganizationService {
                         const deskLabel = desk.desk_label?.trim() || desk.desk_name?.trim();
                         if (!deskLabel)
                             continue;
-                        const { locationId: deskLocationId } = await insertLocation(deskLabel, 'desk', roomPath ?? buildingPath ?? campusPath ?? null, roomLocationId ??
-                            buildingLocationId ??
-                            campusLocationId ??
-                            null);
+                        const { locationId: deskLocationId } = await insertLocation(deskLabel, 'desk', roomPath ?? buildingPath ?? campusPath ?? null, roomLocationId ?? buildingLocationId ?? campusLocationId ?? null);
                         await insertMappingOnly(deskLocationId, 'desk');
                         await sendNotification(deskLabel, deskLocationId, 'desk');
                         console.log(`✅ Desk created: ${deskLabel} → location_id ${deskLocationId}`);
@@ -6112,18 +6569,7 @@ let OrganizationService = class OrganizationService {
             let profileImagePath = null;
             if (payload.documents?.[0]?.base64) {
                 try {
-                    const uploadDir = path_1.default.join(process.cwd(), 'uploads', 'user-profile');
-                    if (!fs.existsSync(uploadDir)) {
-                        fs.mkdirSync(uploadDir, { recursive: true });
-                    }
-                    const base64Data = payload.documents[0].base64;
-                    const mimeType = payload.documents[0].type || 'image/jpeg';
-                    const ext = mimeType.split('/')[1] || 'jpg';
-                    const fileName = `user-${Date.now()}.${ext}`;
-                    const fullPath = path_1.default.join(uploadDir, fileName);
-                    const base64String = base64Data.replace(/^data:[^;]+;base64,/, '');
-                    fs.writeFileSync(fullPath, Buffer.from(base64String, 'base64'));
-                    profileImagePath = `/uploads/user-profile/${fileName}`;
+                    profileImagePath = await this.saveUserProfileImageBase64(payload.documents[0].base64, verifiedOrgId);
                 }
                 catch (err) {
                     console.error('⚠️ Failed to save profile image:', err.message);
@@ -6425,7 +6871,8 @@ let OrganizationService = class OrganizationService {
             const typeIdMap = {};
             for (const t of typeRows)
                 typeIdMap[t.type_code] = Number(t.type_id);
-            if (isDesignatingHeadBranch && branch.occupancy_type_code !== 'head_office') {
+            if (isDesignatingHeadBranch &&
+                branch.occupancy_type_code !== 'head_office') {
                 const headOfficeTypeId = typeIdMap['head_office'];
                 if (headOfficeTypeId) {
                     await queryRunner.manager.query(`UPDATE ${fullSchemaName}.location_branch_mapping
@@ -6859,7 +7306,17 @@ let OrganizationService = class OrganizationService {
                     const mappingRows = await queryRunner.manager.query(`SELECT 1 FROM ${fullSchemaName}.location_branch_mapping
              WHERE branch_id = $1 AND is_deleted = 0 LIMIT 1`, [branch_id]);
                     const mappingExists = mappingRows && mappingRows.length > 0;
-                    if (assetExists || locationExists || mappingExists) {
+                    const activeAssetExists = await this.assetViewRepo
+                        .createQueryBuilder('v')
+                        .where('(v.target_type = :type AND v.target_id = :branchId) OR v.location_branch_id = :branchId', { type: 'BRANCH', branchId: branch_id })
+                        .andWhere('v.asset_is_active = 1')
+                        .select('1')
+                        .limit(1)
+                        .getRawOne();
+                    if (assetExists ||
+                        locationExists ||
+                        mappingExists ||
+                        activeAssetExists) {
                         failedBranches.push({
                             branch_id,
                             message: 'Branch cannot be deleted because assets or locations exist under this branch.',
@@ -6883,7 +7340,7 @@ let OrganizationService = class OrganizationService {
                 catch (error) {
                     failedBranches.push({
                         branch_id,
-                        message: `Error deleting branch ${branch_id}: ${error.message}`,
+                        message: `Error deleting branch ${branch_id}: ${(0, safe_error_message_1.safeErrorMessage)(error)}`,
                     });
                 }
             }
@@ -6997,6 +7454,49 @@ let OrganizationService = class OrganizationService {
             message,
             details: results,
         };
+    }
+    async getBranchUsageUnscoped(ids) {
+        const deactivate = new Set();
+        const remove = new Set();
+        const list = (ids || [])
+            .map((id) => Number(id))
+            .filter((id) => Number.isFinite(id));
+        if (list.length === 0)
+            return { deactivate, remove };
+        const byLocation = await this.assetViewRepo
+            .createQueryBuilder('v')
+            .select('v.location_branch_id', 'id')
+            .where('v.location_branch_id IN (:...ids)', { ids: list })
+            .andWhere('v.asset_is_active = 1')
+            .groupBy('v.location_branch_id')
+            .getRawMany();
+        const byTarget = await this.assetViewRepo
+            .createQueryBuilder('v')
+            .select('v.target_id', 'id')
+            .where("v.target_type = 'BRANCH'")
+            .andWhere('v.target_id IN (:...ids)', { ids: list })
+            .andWhere('v.asset_is_active = 1')
+            .groupBy('v.target_id')
+            .getRawMany();
+        const mapped = await this.assetMappingRepository
+            .createQueryBuilder('am')
+            .select('am.target_id', 'id')
+            .where("am.target_type = 'BRANCH'")
+            .andWhere('am.target_id IN (:...ids)', { ids: list })
+            .andWhere('am.is_deleted = 0')
+            .groupBy('am.target_id')
+            .getRawMany();
+        const links = await this.dataSource
+            .createQueryBuilder()
+            .select('lbm.branch_id', 'id')
+            .from('location_branch_mapping', 'lbm')
+            .where('lbm.branch_id IN (:...ids)', { ids: list })
+            .andWhere('lbm.is_deleted = 0')
+            .groupBy('lbm.branch_id')
+            .getRawMany();
+        byLocation.concat(byTarget).forEach((r) => deactivate.add(Number(r.id)));
+        mapped.concat(links).forEach((r) => remove.add(Number(r.id)));
+        return { deactivate, remove };
     }
     async deactivateBranches(branchIds, systemUserId) {
         const results = [];
@@ -7120,7 +7620,7 @@ let OrganizationService = class OrganizationService {
             const jumpPage = d.page ? Number(d.page) : undefined;
             const usingOffset = !!jumpPage && jumpPage > 1 && !jumpToLast;
             const cacheKey = (0, cache_service_helper_1.buildListCacheKey)({
-                prefix: 'organization-branches',
+                prefix: `organization-branches:${this.branchScopeKey(branchIds)}`,
                 dto: dto,
                 schema: dto.schema,
                 login_user_id: dto.login_user_id,
@@ -7193,7 +7693,7 @@ let OrganizationService = class OrganizationService {
                 branch_code: 'branch.branch_code',
                 branch_name: 'branch.branch_name',
                 is_active: 'branch.is_active',
-                asset_count: 'asset_counts.asset_count',
+                asset_count: 'COALESCE(asset_counts.asset_count, 0)',
             };
             const idColumn = 'branch_id';
             const idDbColumn = 'branch.branch_id';
@@ -7210,7 +7710,8 @@ let OrganizationService = class OrganizationService {
                     direction: 'next',
                 });
                 const rawRows = await qb.getRawMany();
-                console.log("rawRows", rawRows);
+                console.log('rawRows', rawRows);
+                const branchUsage = await this.getBranchUsageUnscoped(rawRows.map((r) => Number(r.branch_id)));
                 const mergedRows = rawRows.map((row) => ({
                     branch_id: Number(row.branch_id),
                     branch_code: row.branch_code,
@@ -7218,8 +7719,11 @@ let OrganizationService = class OrganizationService {
                     type_code: row.type_code,
                     is_active: Number(row.is_active),
                     asset_count: Number(row.asset_count || 0),
+                    canDeactivate: !branchUsage.deactivate.has(Number(row.branch_id)),
+                    canDelete: !branchUsage.deactivate.has(Number(row.branch_id)) &&
+                        !branchUsage.remove.has(Number(row.branch_id)),
                 }));
-                console.log("mergedRows", mergedRows);
+                console.log('mergedRows', mergedRows);
                 const total = mergedRows.length;
                 const response = {
                     success: true,
@@ -7285,6 +7789,7 @@ let OrganizationService = class OrganizationService {
             const rawRows = usingOffset
                 ? await qb.getRawMany()
                 : await qb.limit(limit + 1).getRawMany();
+            const branchUsage = await this.getBranchUsageUnscoped(rawRows.map((r) => Number(r.branch_id)));
             const mergedRows = rawRows.map((row) => ({
                 branch_id: Number(row.branch_id),
                 branch_code: row.branch_code,
@@ -7292,6 +7797,9 @@ let OrganizationService = class OrganizationService {
                 type_code: row.type_code,
                 is_active: Number(row.is_active),
                 asset_count: Number(row.asset_count || 0),
+                canDeactivate: !branchUsage.deactivate.has(Number(row.branch_id)),
+                canDelete: !branchUsage.deactivate.has(Number(row.branch_id)) &&
+                    !branchUsage.remove.has(Number(row.branch_id)),
             }));
             const totalPages = total > 0 ? Math.max(1, Math.ceil(total / limit)) : 1;
             let data;
@@ -7396,7 +7904,7 @@ let OrganizationService = class OrganizationService {
         const existingBranches = await this.branchRepository.find({
             where: { is_active: 1, is_deleted: 0 },
         });
-        const branchNameSet = new Set(existingBranches.map(b => b.branch_name?.trim().toLowerCase()));
+        const branchNameSet = new Set(existingBranches.map((b) => b.branch_name?.trim().toLowerCase()));
         let lastCount = await this.branchRepository.count();
         const enableFeatureRestriction = process.env.ENABLE_FEATURE_RESTRICTION === 'true';
         let maxBranches = null;
@@ -7462,7 +7970,7 @@ let OrganizationService = class OrganizationService {
             catch (err) {
                 errorBranches.push({
                     ...dto,
-                    reason: err.message || 'Unknown error',
+                    reason: (0, safe_error_message_1.safeErrorMessage)(err, 'Unknown error'),
                 });
             }
         }
@@ -7527,12 +8035,12 @@ let OrganizationService = class OrganizationService {
             .getCount();
         await this.recordMetric('total_branches', totalBranchesNow);
         const BRANCH_CREATION_EVENT_ID = 55;
-        console.log("point:13");
+        console.log('point:13');
         const createdUser = await this.userRepository
-            .createQueryBuilder("users")
-            .where("users.user_id = :userId", { userId: localUserId })
+            .createQueryBuilder('users')
+            .where('users.user_id = :userId', { userId: localUserId })
             .getOne();
-        console.log("point:14");
+        console.log('point:14');
         const successCount = successBranches.length;
         const contextData = {
             updatedUser: {
@@ -7543,16 +8051,16 @@ let OrganizationService = class OrganizationService {
                 quantity: successCount,
             },
         };
-        console.log("point:15");
+        console.log('point:15');
         const recipients = [];
         if (createdUser?.users_business_email) {
             recipients.push({
-                recipient_type: "user",
+                recipient_type: 'user',
                 recipient_id: String(createdUser.user_id),
                 recipient_email: createdUser.users_business_email,
             });
         }
-        console.log("point:16");
+        console.log('point:16');
         await this.notificationHelper.triggerEventNotification({
             eventId: BRANCH_CREATION_EVENT_ID,
             contextData,
@@ -7567,7 +8075,7 @@ let OrganizationService = class OrganizationService {
             ? `${tenantSchema}.users`
             : 'users';
         if (insertedBranches.length > 0) {
-            const newBranchIds = insertedBranches.map(b => Number(b.branch_id));
+            const newBranchIds = insertedBranches.map((b) => Number(b.branch_id));
             await this.userRepository.query(`UPDATE ${usersTable}
             SET branch_access = ARRAY(
                   SELECT DISTINCT x FROM unnest(branch_access || $1::int[]) AS x ORDER BY x)
@@ -7591,9 +8099,7 @@ let OrganizationService = class OrganizationService {
             console.error('⚠️ Branch saved, but post-commit cache invalidation failed:', cacheErr?.message ?? cacheErr);
         }
         return {
-            status: successBranches.length
-                ? common_1.HttpStatus.CREATED
-                : common_1.HttpStatus.CONFLICT,
+            status: successBranches.length ? common_1.HttpStatus.CREATED : common_1.HttpStatus.CONFLICT,
             message: successBranches.length && errorBranches.length
                 ? 'Bulk branches created with some conflicts.'
                 : successBranches.length
@@ -7603,7 +8109,7 @@ let OrganizationService = class OrganizationService {
                 created_count: successBranches.length,
                 created_records: successBranches,
                 error_records: errorBranches,
-                branch_access: updatedAccess
+                branch_access: updatedAccess,
             },
         };
     }
@@ -7619,6 +8125,7 @@ let OrganizationService = class OrganizationService {
                 '2. Dropdown fields: State, Country.',
                 '3. Do not edit the header row (Row 7).',
                 '4. Branch Name is mandatory.',
+                '5. Fields highlighted in red are compulsory and must be filled in.',
             ];
             instructions.forEach((text, index) => {
                 mainSheet
@@ -7647,11 +8154,34 @@ let OrganizationService = class OrganizationService {
                 }
             });
             const states = [
-                'Andhra Pradesh', 'Arunachal Pradesh', 'Assam', 'Bihar', 'Chhattisgarh', 'Goa',
-                'Gujarat', 'Haryana', 'Himachal Pradesh', 'Jharkhand', 'Karnataka', 'Kerala',
-                'Madhya Pradesh', 'Maharashtra', 'Manipur', 'Meghalaya', 'Mizoram', 'Nagaland',
-                'Odisha', 'Punjab', 'Rajasthan', 'Sikkim', 'Tamil Nadu', 'Telangana', 'Tripura',
-                'Uttar Pradesh', 'Uttarakhand', 'West Bengal',
+                'Andhra Pradesh',
+                'Arunachal Pradesh',
+                'Assam',
+                'Bihar',
+                'Chhattisgarh',
+                'Goa',
+                'Gujarat',
+                'Haryana',
+                'Himachal Pradesh',
+                'Jharkhand',
+                'Karnataka',
+                'Kerala',
+                'Madhya Pradesh',
+                'Maharashtra',
+                'Manipur',
+                'Meghalaya',
+                'Mizoram',
+                'Nagaland',
+                'Odisha',
+                'Punjab',
+                'Rajasthan',
+                'Sikkim',
+                'Tamil Nadu',
+                'Telangana',
+                'Tripura',
+                'Uttar Pradesh',
+                'Uttarakhand',
+                'West Bengal',
             ];
             const countries = ['India'];
             states.forEach((state, index) => dataSheet.cell(index + 1, 1).value(state));
@@ -7676,7 +8206,7 @@ let OrganizationService = class OrganizationService {
             throw new Error('Failed to generate Excel branch template');
         }
     }
-    async exportOrganizationBranchesExcel(dto) {
+    async exportOrganizationBranchesExcel(dto, branchIds = []) {
         try {
             const searchArray = dto.search || [];
             const filters = dto.filters || [];
@@ -7698,6 +8228,12 @@ let OrganizationService = class OrganizationService {
             const qb = this.branchRepository
                 .createQueryBuilder('branch')
                 .where('branch.is_deleted = :deleted', { deleted: 0 });
+            const exportBranchScope = this.scopeIntegers(branchIds);
+            if (exportBranchScope.length) {
+                qb.andWhere('branch.branch_id IN (:...exportBranchScope)', {
+                    exportBranchScope,
+                });
+            }
             const baseSelect = [
                 'branch.branch_id',
                 'branch.branch_name',
@@ -7735,16 +8271,24 @@ let OrganizationService = class OrganizationService {
             }, 'asset_count');
             if (isSelectAll) {
                 if (excludeIds.length) {
-                    const numericExcludeIds = excludeIds.map(Number).filter((n) => !isNaN(n));
+                    const numericExcludeIds = excludeIds
+                        .map(Number)
+                        .filter((n) => !isNaN(n));
                     if (numericExcludeIds.length) {
-                        qb.andWhere('branch.branch_id NOT IN (:...numericExcludeIds)', { numericExcludeIds });
+                        qb.andWhere('branch.branch_id NOT IN (:...numericExcludeIds)', {
+                            numericExcludeIds,
+                        });
                     }
                 }
             }
             else if (selectedIds.length) {
-                const numericSelectedIds = selectedIds.map(Number).filter((n) => !isNaN(n));
+                const numericSelectedIds = selectedIds
+                    .map(Number)
+                    .filter((n) => !isNaN(n));
                 if (numericSelectedIds.length) {
-                    qb.andWhere('branch.branch_id IN (:...numericSelectedIds)', { numericSelectedIds });
+                    qb.andWhere('branch.branch_id IN (:...numericSelectedIds)', {
+                        numericSelectedIds,
+                    });
                 }
             }
             searchArray.forEach((s, i) => {
@@ -7805,10 +8349,20 @@ let OrganizationService = class OrganizationService {
                     });
                 }
             }
-            if (sortArray.length > 0) {
-                sortArray.forEach((s) => {
-                    qb.addOrderBy(`branch.${s.column}`, s.order?.toUpperCase() === 'DESC' ? 'DESC' : 'ASC');
+            const exportSortMap = {
+                branch_id: 'branch.branch_id',
+                branch_code: 'branch.branch_code',
+                branch_name: 'branch.branch_name',
+                is_active: 'branch.is_active',
+                created_at: 'branch.created_at',
+                asset_count: 'COALESCE((SELECT bac.asset_count FROM v_branch_asset_counts bac WHERE bac.branch_id = branch.branch_id), 0)',
+            };
+            const exportSorts = sortArray.filter((s) => exportSortMap[s.column]);
+            if (exportSorts.length > 0) {
+                exportSorts.forEach((s) => {
+                    qb.addOrderBy(exportSortMap[s.column], (0, keyset_pagination_1.statusSortOrder)(exportSortMap[s.column], s.order?.toUpperCase() === 'DESC' ? 'DESC' : 'ASC'), s.order?.toUpperCase() === 'DESC' ? 'NULLS LAST' : 'NULLS FIRST');
                 });
+                qb.addOrderBy('branch.branch_id', exportSorts[0].order?.toUpperCase() === 'DESC' ? 'DESC' : 'ASC');
             }
             else {
                 qb.orderBy('branch.branch_id', 'DESC');
@@ -7825,8 +8379,8 @@ let OrganizationService = class OrganizationService {
                 'Sr. No.',
                 'Branch Code',
                 'Branch Name',
-                'Status',
                 'Assets',
+                'Status',
             ];
             headers.forEach((h, i) => sheet
                 .cell(1, i + 1)
@@ -7837,10 +8391,11 @@ let OrganizationService = class OrganizationService {
                 sheet.cell(row, 1).value(i + 1);
                 sheet.cell(row, 2).value(branch.branch_code || '');
                 sheet.cell(row, 3).value(branch.branch_name || '');
-                sheet.cell(row, 4).value(branch.is_active ? 'Active' : 'Inactive');
-                sheet.cell(row, 5).value(branch.asset_count || 0);
+                sheet.cell(row, 4).value(branch.asset_count || 0);
+                sheet.cell(row, 5).value(branch.is_active ? 'Active' : 'Inactive');
             });
             headers.forEach((_, i) => sheet.column(i + 1).width(headers[i].length + 12));
+            (0, excel_export_formatting_1.formatExcelTable)(sheet);
             return await workbook.outputAsync();
         }
         catch (error) {
@@ -8092,9 +8647,7 @@ let OrganizationService = class OrganizationService {
                     });
                     continue;
                 }
-                const roleInput = (dto.role_name || dto.role || '')
-                    .toString()
-                    .trim();
+                const roleInput = (dto.role_name || dto.role || '').toString().trim();
                 if (!roleInput) {
                     errorUsers.push({
                         ...dto,
@@ -8163,7 +8716,9 @@ let OrganizationService = class OrganizationService {
                         });
                         continue;
                     }
-                    forceReset = ['yes', 'true', '1'].includes(String(dto.force_password_change || '').trim().toLowerCase());
+                    forceReset = ['yes', 'true', '1'].includes(String(dto.force_password_change || '')
+                        .trim()
+                        .toLowerCase());
                     hashedPassword = await this.hashPassword(rawPassword);
                 }
                 const loginPayload = this.registerUser.create({
@@ -8209,7 +8764,7 @@ let OrganizationService = class OrganizationService {
                 errorUsers.push({
                     ...dto,
                     row: rowNo,
-                    reason: error.message,
+                    reason: (0, safe_error_message_1.safeErrorMessage)(error),
                 });
             }
         }
@@ -8267,7 +8822,9 @@ let OrganizationService = class OrganizationService {
                         errorUsers.push({
                             ...meta.dto,
                             row: meta.rowNo,
-                            reason: rowErr?.detail || rowErr?.message || 'User could not be created',
+                            reason: rowErr?.detail ||
+                                rowErr?.message ||
+                                'User could not be created',
                         });
                     }
                 }
@@ -8535,7 +9092,7 @@ let OrganizationService = class OrganizationService {
                         .filter(Boolean)
                         .join(' ');
                     qb.andWhere(`(
-            asset.asset_title ILIKE :s${i}
+            COALESCE(NULLIF(TRIM(stockSerial.asset_serial_title), ''), asset.asset_title) ILIKE :s${i}
             OR mainCat.main_category_name ILIKE :s${i}
             OR subCat.sub_category_name ILIKE :s${i}
             OR stockSerial.system_code ILIKE :s${i}
@@ -8579,13 +9136,17 @@ let OrganizationService = class OrganizationService {
                         return;
                     const isInt = intColumns.includes(key);
                     const rawValues = filters[key].map((v) => (isInt ? Number(v) : v));
-                    const values = isInt ? rawValues.filter((v) => !isNaN(v) && v > 0) : rawValues;
+                    const values = isInt
+                        ? rawValues.filter((v) => !isNaN(v) && v > 0)
+                        : rawValues;
                     if (!values.length)
                         return;
                     if (key === 'status_type_id') {
                         qb.andWhere(new typeorm_2.Brackets((qbStatus) => {
                             qbStatus
-                                .where('mapping.status_type_id IN (:...status_type_id)', { status_type_id: values })
+                                .where('mapping.status_type_id IN (:...status_type_id)', {
+                                status_type_id: values,
+                            })
                                 .orWhere('stockSerial.current_status_id IN (:...status_type_id)', { status_type_id: values });
                             if (values.includes(7)) {
                                 qbStatus.orWhere('(mapping.is_active = 1 AND mapping.status_type_id IS NULL AND stockSerial.current_status_id IS NULL)');
@@ -8656,28 +9217,37 @@ let OrganizationService = class OrganizationService {
             console.time('MAIN_QUERY');
             const qb = buildBaseQuery(this.assetMappingRepository.createQueryBuilder('mapping'));
             applySearchAndFilters(qb);
+            const MY_ASSET_SORTS = {
+                asset_id: 'asset.asset_id',
+                system_code: 'stockSerial.system_code',
+                asset_title: "COALESCE(NULLIF(stockSerial.asset_serial_title, ''), NULLIF(asset.asset_title, ''), serialAsset.asset_title)",
+                main_category_name: "concat_ws(' / ', COALESCE(NULLIF(mainCat.main_category_name, ''), serialMainCat.main_category_name), COALESCE(NULLIF(subCat.sub_category_name, ''), serialSubCat.sub_category_name))",
+                sub_category_name: 'subCat.sub_category_name',
+                stock_serials: 'stockSerial.stock_serials',
+                created_at: 'mapping.created_at',
+                updated_at: 'mapping.updated_at',
+                warranty_end: 'warranty.warranty_end_date',
+                status_type_name: `COALESCE(NULLIF(statusType.status_type_name, ''), CASE WHEN mapping.is_active = 1 THEN 'In Use' ELSE 'Available' END)`,
+            };
             const sortableMap = {
                 mapping_id: 'mapping.mapping_id',
-                asset_id: 'asset.asset_id',
-                asset_title: 'asset.asset_title',
-                created_at: 'mapping.created_at',
-                main_category_name: 'mainCat.main_category_name',
-                sub_category_name: 'subCat.sub_category_name',
-                system_code: 'stockSerial.system_code',
-                stock_serials: 'stockSerial.stock_serials',
+                ...Object.fromEntries(Object.entries(MY_ASSET_SORTS).map(([k, v]) => [`sort_${k}`, v])),
             };
+            const keysetSortArray = sortArray.map((s) => MY_ASSET_SORTS[s?.column] ? { ...s, column: `sort_${s.column}` } : s);
             const idColumn = 'mapping_id';
             const idDbColumn = 'mapping.mapping_id';
             const defaultSort = { column: 'mapping_id', order: 'DESC' };
+            const timestampSort = ['sort_created_at', 'sort_updated_at'].includes(keysetSortArray[0]?.column);
             let plan;
             if (jumpToLast) {
                 plan = (0, keyset_pagination_1.buildKeyset)({
                     qb,
                     columnMap: sortableMap,
-                    sort: sortArray,
+                    sort: keysetSortArray,
                     defaultSort,
                     idColumn,
                     idDbColumn,
+                    timestampSort,
                     cursor: null,
                     direction: 'prev',
                 });
@@ -8686,10 +9256,11 @@ let OrganizationService = class OrganizationService {
                 plan = (0, keyset_pagination_1.buildKeyset)({
                     qb,
                     columnMap: sortableMap,
-                    sort: sortArray,
+                    sort: keysetSortArray,
                     defaultSort,
                     idColumn,
                     idDbColumn,
+                    timestampSort,
                     cursor: null,
                     direction: 'next',
                 });
@@ -8699,13 +9270,17 @@ let OrganizationService = class OrganizationService {
                 plan = (0, keyset_pagination_1.buildKeyset)({
                     qb,
                     columnMap: sortableMap,
-                    sort: sortArray,
+                    sort: keysetSortArray,
                     defaultSort,
                     idColumn,
                     idDbColumn,
+                    timestampSort,
                     cursor: cursorToken,
                     direction,
                 });
+            }
+            if (plan.sortColumn !== 'mapping_id' && sortableMap[plan.sortColumn]) {
+                qb.addSelect(sortableMap[plan.sortColumn], plan.sortColumn);
             }
             console.timeEnd('MAIN_QUERY');
             console.time('CURSOR_PAGINATION');
@@ -8785,7 +9360,9 @@ let OrganizationService = class OrganizationService {
                     null;
                 const resolvedStatusTypeName = row.status_type_name ||
                     row.statusType_status_type_name ||
-                    (row.is_active === 1 || row.mapping_is_active === 1 ? 'In Use' : 'Available');
+                    (row.is_active === 1 || row.mapping_is_active === 1
+                        ? 'In Use'
+                        : 'Available');
                 const resolvedStatusTypeId = row.status_type_id ||
                     row.statusType_status_type_id ||
                     (row.is_active === 1 || row.mapping_is_active === 1 ? 7 : 1);
@@ -8795,11 +9372,13 @@ let OrganizationService = class OrganizationService {
                 return {
                     mapping_id: row.mapping_id || row.mapping_mapping_id,
                     asset_id: resolvedAssetId,
-                    asset_name: row.asset_serial_title ||
-                        row.stockSerial_asset_serial_title ||
-                        row.asset_title ||
-                        row.asset_asset_title ||
-                        row.serialAsset_asset_title,
+                    asset_name: String(row.asset_serial_title ??
+                        row.stockSerial_asset_serial_title ??
+                        '').trim() ||
+                        String(row.asset_title ??
+                            row.asset_asset_title ??
+                            row.serialAsset_asset_title ??
+                            '').trim(),
                     asset_stocks_unique_id: row.asset_stocks_unique_id ||
                         row.stockSerial_asset_stocks_unique_id,
                     stock_id: row.stock_id || row.stockSerial_stock_id,
@@ -8826,7 +9405,9 @@ let OrganizationService = class OrganizationService {
                         (row.is_active === 1 || row.mapping_is_active === 1 ? 5 : null),
                     working_status_type_name: row.working_status_type_name ||
                         row.workingStatus_working_status_type_name ||
-                        (row.is_active === 1 || row.mapping_is_active === 1 ? 'Allocated' : null),
+                        (row.is_active === 1 || row.mapping_is_active === 1
+                            ? 'Allocated'
+                            : null),
                     status_category: row.status_category || row.workingStatus_status_category || null,
                     status_for_category: row.status_for_category ||
                         row.workingStatus_status_for_category ||
@@ -8917,11 +9498,18 @@ let OrganizationService = class OrganizationService {
                 .leftJoin('stockSerial.stock', 'stock')
                 .leftJoin('asset.main_category', 'mainCat')
                 .leftJoin('asset.sub_category', 'subCat')
+                .leftJoin('stockSerial.asset_data', 'serialAsset')
+                .leftJoin('serialAsset.main_category', 'serialMainCat')
+                .leftJoin('serialAsset.sub_category', 'serialSubCat')
                 .leftJoin('mapping.status', 'statusType')
                 .leftJoin('mapping.asset_working_status', 'workingStatus')
                 .leftJoin('mapping.assigned_by_user', 'assignedBy')
                 .leftJoin('assignedBy.user_department', 'assignedDept')
                 .select([
+                'serialAsset.asset_id',
+                'serialAsset.asset_title',
+                'serialMainCat.main_category_name',
+                'serialSubCat.sub_category_name',
                 'mapping.mapping_id',
                 'mapping.created_at',
                 'mapping.updated_at',
@@ -8966,7 +9554,7 @@ let OrganizationService = class OrganizationService {
                     .filter(Boolean)
                     .join(' ');
                 qb.andWhere(`(
-          asset.asset_title ILIKE :s${i}
+          COALESCE(NULLIF(TRIM(stockSerial.asset_serial_title), ''), asset.asset_title) ILIKE :s${i}
           OR mainCat.main_category_name ILIKE :s${i}
           OR subCat.sub_category_name ILIKE :s${i}
           OR stockSerial.system_code ILIKE :s${i}
@@ -9026,22 +9614,25 @@ let OrganizationService = class OrganizationService {
                     }));
                 }
             });
-            if (sortArray.length > 0) {
-                sortArray.forEach((s) => {
-                    if (!s.column)
-                        return;
-                    const dbCol = {
-                        mapping_id: 'mapping.mapping_id',
-                        asset_id: 'asset.asset_id',
-                        asset_title: 'asset.asset_title',
-                        created_at: 'mapping.created_at',
-                        main_category_name: 'mainCat.main_category_name',
-                        sub_category_name: 'subCat.sub_category_name',
-                        system_code: 'stockSerial.system_code',
-                        stock_serials: 'stockSerial.stock_serials',
-                    }[s.column] || `mapping.${s.column}`;
-                    qb.addOrderBy(dbCol, s.order?.toUpperCase() === 'DESC' ? 'DESC' : 'ASC');
+            const exportSortMap = {
+                mapping_id: 'mapping.mapping_id',
+                asset_id: 'asset.asset_id',
+                asset_title: "COALESCE(NULLIF(stockSerial.asset_serial_title, ''), NULLIF(asset.asset_title, ''), serialAsset.asset_title)",
+                created_at: 'mapping.created_at',
+                main_category_name: "concat_ws(' / ', COALESCE(NULLIF(mainCat.main_category_name, ''), serialMainCat.main_category_name), COALESCE(NULLIF(subCat.sub_category_name, ''), serialSubCat.sub_category_name))",
+                sub_category_name: 'subCat.sub_category_name',
+                system_code: 'stockSerial.system_code',
+                stock_serials: 'stockSerial.stock_serials',
+                updated_at: 'mapping.updated_at',
+                warranty_end: 'warranty.warranty_end_date',
+                status_type_name: `COALESCE(NULLIF(statusType.status_type_name, ''), CASE WHEN mapping.is_active = 1 THEN 'In Use' ELSE 'Available' END)`,
+            };
+            const exportSorts = sortArray.filter((s) => exportSortMap[s?.column]);
+            if (exportSorts.length > 0) {
+                exportSorts.forEach((s) => {
+                    qb.addOrderBy(exportSortMap[s.column], (0, keyset_pagination_1.statusSortOrder)(exportSortMap[s.column], s.order?.toUpperCase() === 'DESC' ? 'DESC' : 'ASC'), s.order?.toUpperCase() === 'DESC' ? 'NULLS LAST' : 'NULLS FIRST');
                 });
+                qb.addOrderBy('mapping.mapping_id', exportSorts[0].order?.toUpperCase() === 'DESC' ? 'DESC' : 'ASC');
             }
             else {
                 qb.orderBy('mapping.mapping_id', 'DESC');
@@ -9051,12 +9642,21 @@ let OrganizationService = class OrganizationService {
                 const row = { ...item, ...result.raw[i] };
                 return {
                     system_code: row.system_code || row.stockSerial_system_code || '',
-                    asset_name: row.asset_serial_title ||
-                        row.stockSerial_asset_serial_title ||
-                        row.asset_title ||
-                        row.asset_asset_title || '',
-                    main_category_name: row.main_category_name || row.mainCat_main_category_name || '',
-                    sub_category_name: row.sub_category_name || row.subCat_sub_category_name || '',
+                    asset_name: String(row.asset_serial_title ??
+                        row.stockSerial_asset_serial_title ??
+                        '').trim() ||
+                        String(row.asset_title ||
+                            row.asset_asset_title ||
+                            row.serialAsset_asset_title ||
+                            '').trim(),
+                    main_category_name: row.main_category_name ||
+                        row.mainCat_main_category_name ||
+                        row.serialMainCat_main_category_name ||
+                        '',
+                    sub_category_name: row.sub_category_name ||
+                        row.subCat_sub_category_name ||
+                        row.serialSubCat_sub_category_name ||
+                        '',
                     stock_serials: row.stock_serials || row.stockSerial_stock_serials || '',
                     assigned_date: row.updated_at || row.mapping_updated_at || '',
                     warranty_end: row.warranty_end_date || row.warranty_warranty_end_date || '',
@@ -9070,7 +9670,7 @@ let OrganizationService = class OrganizationService {
             let currentRow = 1;
             sheet.cell(currentRow, 1).value('USER DETAILS').style({
                 bold: true,
-                fontSize: 14
+                fontSize: 14,
             });
             currentRow += 2;
             const userHeaders = ['Field', 'Value'];
@@ -9080,17 +9680,20 @@ let OrganizationService = class OrganizationService {
                     .value(header)
                     .style({
                     bold: true,
-                    fill: { color: 'E0E0E0' }
+                    fill: { color: 'E0E0E0' },
                 });
             });
             currentRow += 1;
             let orgDateFormat = dto.dateFormat || dto.date_format;
             let orgTimeZone = dto.timeZone || dto.timezone || dto.time_zone;
             if (!orgDateFormat || !orgTimeZone) {
-                const orgProfiles = await this.organizationalProfileRepo.find({ take: 1 });
+                const orgProfiles = await this.organizationalProfileRepo.find({
+                    take: 1,
+                });
                 const orgProfile = orgProfiles?.[0];
                 if (orgProfile) {
-                    orgDateFormat = orgDateFormat || orgProfile.dateformat || 'DD/MM/YYYY';
+                    orgDateFormat =
+                        orgDateFormat || orgProfile.dateformat || 'DD/MM/YYYY';
                     orgTimeZone = orgTimeZone || orgProfile.time_zone || undefined;
                 }
             }
@@ -9135,7 +9738,11 @@ let OrganizationService = class OrganizationService {
                 }
             };
             const fullName = userDetails
-                ? [userDetails.first_name, userDetails.middle_name, userDetails.last_name]
+                ? [
+                    userDetails.first_name,
+                    userDetails.middle_name,
+                    userDetails.last_name,
+                ]
                     .filter(Boolean)
                     .join(' ')
                 : '-';
@@ -9146,10 +9753,9 @@ let OrganizationService = class OrganizationService {
                     : '-');
             const userFields = [
                 { label: 'User Name', value: fullName || '-' },
-                { label: 'Employee ID', value: userDetails?.emp_id || '-' },
-                { label: 'Email', value: userDetails?.email || '-' },
                 { label: 'Designation', value: userDetails?.designation_name || '-' },
                 { label: 'Department', value: userDetails?.department_name || '-' },
+                { label: 'Employee ID', value: userDetails?.emp_id || '-' },
                 { label: 'Last Login', value: lastLoginValue },
             ];
             userFields.forEach((field) => {
@@ -9158,9 +9764,12 @@ let OrganizationService = class OrganizationService {
                 currentRow += 1;
             });
             currentRow += 2;
-            sheet.cell(currentRow, 1).value(`ASSETS SUMMARY (${assets.length} assets)`).style({
+            sheet
+                .cell(currentRow, 1)
+                .value(`ASSETS SUMMARY (${assets.length} assets)`)
+                .style({
                 bold: true,
-                fontSize: 14
+                fontSize: 14,
             });
             currentRow += 2;
             const headers = [
@@ -9190,12 +9799,22 @@ let OrganizationService = class OrganizationService {
                 sheet.cell(row, 2).value(asset.asset_name || '');
                 let assetDetails = asset.main_category_name || '';
                 if (asset.sub_category_name) {
-                    assetDetails = assetDetails ? `${assetDetails} / ${asset.sub_category_name}` : asset.sub_category_name;
+                    assetDetails = assetDetails
+                        ? `${assetDetails} / ${asset.sub_category_name}`
+                        : asset.sub_category_name;
                 }
                 sheet.cell(row, 3).value(assetDetails || '-');
                 sheet.cell(row, 4).value(asset.stock_serials || '');
-                sheet.cell(row, 5).value(asset.assigned_date ? formatDateWithPattern(asset.assigned_date, orgDateFormat) : '-');
-                sheet.cell(row, 6).value(asset.warranty_end ? formatDateWithPattern(asset.warranty_end, orgDateFormat) : '-');
+                sheet
+                    .cell(row, 5)
+                    .value(asset.assigned_date
+                    ? formatDateWithPattern(asset.assigned_date, orgDateFormat)
+                    : '-');
+                sheet
+                    .cell(row, 6)
+                    .value(asset.warranty_end
+                    ? formatDateWithPattern(asset.warranty_end, orgDateFormat)
+                    : '-');
                 sheet.cell(row, 7).value(asset.status_type_name || 'Unknown');
             });
             const columnWidths = [
@@ -9210,11 +9829,12 @@ let OrganizationService = class OrganizationService {
             columnWidths.forEach(({ col, width }) => {
                 sheet.column(col).width(width);
             });
+            (0, excel_export_formatting_1.formatExcelTable)(sheet, currentRow - 1);
             return await workbook.outputAsync();
         }
         catch (error) {
             console.error('Error exporting my assets:', error);
-            throw new common_1.BadRequestException(`Error exporting my assets: ${error.message}`);
+            throw new common_1.BadRequestException(`Error exporting my assets: ${(0, safe_error_message_1.safeErrorMessage)(error)}`);
         }
     }
     async saveAssetIdSettings(payload, userId) {
@@ -9622,6 +10242,47 @@ let OrganizationService = class OrganizationService {
             throw new Error('Failed to fetch restriction by feature');
         }
     }
+    async resolveBillingOrgId(orgId) {
+        const limitation = await this.assetLimitRepo.findOne({
+            where: { orgId, isDeleted: false },
+            order: { limitationId: 'DESC' },
+        });
+        if (limitation?.billingOrgId) {
+            return Number(limitation.billingOrgId);
+        }
+        const userRow = await this.registerUser.findOne({
+            where: { organization_id: orgId },
+            order: { user_id: 'ASC' },
+        });
+        if (userRow?.org_billing_id) {
+            return Number(userRow.org_billing_id);
+        }
+        throw new common_1.HttpException('Billing organization ID not found for this organization', common_1.HttpStatus.NOT_FOUND);
+    }
+    async getBillingOrgLimitationsFromSession(orgId, userId) {
+        const billingOrgId = await this.resolveBillingOrgId(orgId);
+        const apiUrl = `${process.env.BILLING_API_URL}/organizational-profile/asset-org-limitations`;
+        const response = await axios_1.default.post(apiUrl, { userId, orgId: billingOrgId }, { headers: { 'X-API-KEY': process.env.BILLING_INTERNAL_API_KEY } });
+        return response.data;
+    }
+    async checkBillingRestrictionByFeatureFromSession(orgId, featureId) {
+        const billingOrgId = await this.resolveBillingOrgId(orgId);
+        const apiUrl = `${process.env.BILLING_API_URL}/organizational-profile/check-restriction-by-feature`;
+        const response = await axios_1.default.post(apiUrl, { orgId: billingOrgId, featureId }, { headers: { 'X-API-KEY': process.env.BILLING_INTERNAL_API_KEY } });
+        return response.data;
+    }
+    async getBillingOrgSubscriptionDetailsFromSession(orgId, userId) {
+        const billingOrgId = await this.resolveBillingOrgId(orgId);
+        const apiUrl = `${process.env.BILLING_API_URL}/organizational-profile/asset-org-subscription-details`;
+        const response = await axios_1.default.post(apiUrl, { userId, orgId: billingOrgId }, { headers: { 'X-API-KEY': process.env.BILLING_INTERNAL_API_KEY } });
+        return response.data;
+    }
+    async getBillingAssetRestrictionsFromSession(orgId, userId) {
+        const billingOrgId = await this.resolveBillingOrgId(orgId);
+        const apiUrl = `${process.env.BILLING_API_URL}/organizational-profile/asset-restrictions`;
+        const response = await axios_1.default.post(apiUrl, { userId, orgId: billingOrgId }, { headers: { 'X-API-KEY': process.env.BILLING_INTERNAL_API_KEY } });
+        return response.data;
+    }
     async hashPassword(password) {
         const salt = await bcrypt.genSalt(10);
         return bcrypt.hash(password, salt);
@@ -9711,15 +10372,10 @@ let OrganizationService = class OrganizationService {
     }
     async saveAndUpdateUserProfileImage(userId, file) {
         try {
-            const uploadDir = path_1.default.join(process.cwd(), 'uploads', 'user-profile');
-            if (!fs.existsSync(uploadDir)) {
-                fs.mkdirSync(uploadDir, { recursive: true });
+            const dbPath = file?.storedPath;
+            if (!dbPath) {
+                throw new common_1.BadRequestException('No valid image was received.');
             }
-            const ext = file.mimetype.split('/')[1] || 'jpg';
-            const fileName = `user-${Date.now()}.${ext}`;
-            const fullPath = path_1.default.join(uploadDir, fileName);
-            fs.writeFileSync(fullPath, file.buffer);
-            const dbPath = `/uploads/user-profile/${fileName}`;
             await this.userRepository.update({ user_id: userId }, { profile_image: dbPath });
             console.log('REDIS UPDATE:USER-PROFILE-IMAGE-UPDATE');
             await this.redisService.delByPattern('organization-users:*');

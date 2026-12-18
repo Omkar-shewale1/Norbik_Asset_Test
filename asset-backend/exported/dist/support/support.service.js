@@ -30,6 +30,7 @@ const typeorm_2 = require("typeorm");
 const crypto_utils_1 = require("../common/encryption_decryption/crypto-utils");
 const support_ticket_entity_1 = require("./entities/support-ticket.entity");
 const billing_utils_1 = require("./utils/billing.utils");
+const safe_error_message_1 = require("../common/errors/safe-error-message");
 let SupportService = class SupportService {
     constructor(dataSource, mailService, mailConfigService, notificationHelper, ticketRepo, registerUserLoginRepo) {
         this.dataSource = dataSource;
@@ -130,7 +131,7 @@ let SupportService = class SupportService {
                         description: dto.description,
                         userId: user.user_id,
                         attachments: attachmentPath ? [attachmentPath] : [],
-                    });
+                    }, { headers: { 'X-API-KEY': process.env.BILLING_INTERNAL_API_KEY } });
                 }
             }
             catch (billingError) {
@@ -305,7 +306,7 @@ let SupportService = class SupportService {
             return {
                 status: 500,
                 message: 'An error occurred while fetching the ticket',
-                error: error.message,
+                error: (0, safe_error_message_1.safeErrorMessage)(error),
                 data: null,
             };
         }
@@ -454,19 +455,19 @@ let SupportService = class SupportService {
     async markOrgTaskComplete(organizationId, taskId, userId) {
         console.log('[markOrgTaskComplete] Calling billing service', { organizationId, taskId, userId });
         const url = `${process.env.BILLING_API_URL}/setup-engine/org-task-complete`;
-        const res = await axios_1.default.post(url, { organizationId, taskId, userId });
+        const res = await axios_1.default.post(url, { organizationId, taskId, userId }, { headers: { 'X-API-KEY': process.env.BILLING_INTERNAL_API_KEY } });
         console.log('[markOrgTaskComplete] Billing service response:', res.data);
         return res.data;
     }
     async markUserTaskCompleteInBilling(organizationId, taskId, userId) {
         const url = `${process.env.BILLING_API_URL}/setup-engine/user-task-complete`;
-        const res = await axios_1.default.post(url, { organizationId, taskId, userId });
+        const res = await axios_1.default.post(url, { organizationId, taskId, userId }, { headers: { 'X-API-KEY': process.env.BILLING_INTERNAL_API_KEY } });
         return res.data;
     }
     async getTaskFromOnboarding(taskId) {
         console.log('[getTaskFromOnboarding] Fetching task for taskId:', taskId);
         const url = `${process.env.BILLING_API_URL}/setup-engine/getTask`;
-        const res = await axios_1.default.post(url, { task_id: taskId });
+        const res = await axios_1.default.post(url, { task_id: taskId }, { headers: { 'X-API-KEY': process.env.BILLING_INTERNAL_API_KEY } });
         console.log('[getTaskFromOnboarding] Task data received:', res.data);
         return res.data;
     }

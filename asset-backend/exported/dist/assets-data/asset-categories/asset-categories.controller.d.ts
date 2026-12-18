@@ -9,13 +9,13 @@ export declare class AssetCategoriesController {
     create(createAssetCategoryDto: CreateAssetCategoryDto, req: Request, res: Response): Promise<Response<any, Record<string, any>>>;
     findAll(req: Request, res: Response): Promise<Response<any, Record<string, any>>>;
     getDropdown(req: Request, res: Response): Promise<Response<any, Record<string, any>>>;
-    updateAssetCategory(updateAssetCategoryDto: UpdateAssetCategoryDto): Promise<{
+    updateAssetCategory(updateAssetCategoryDto: UpdateAssetCategoryDto, req: any): Promise<{
         status: HttpStatus;
         message: string;
         data: import("./entities/asset-category.entity").AssetCategory;
     }>;
     deleteCategory(createAssetCategoryDto: CreateAssetCategoryDto): Promise<import("./entities/asset-category.entity").AssetCategory | "Category not found for deletion." | "Subcategory Exists! Unable to delete category.">;
-    bulkDelete(categoryIds: number[]): Promise<any>;
+    bulkDelete(categoryIds: number[], req: any): Promise<any>;
     deactivateCategories(categoryIds: number[]): Promise<{
         success: boolean;
         message: string;
@@ -65,5 +65,5 @@ export declare class AssetCategoriesController {
             value: number;
         }[];
     }>;
-    update(id: string, updateAssetCategoryDto: UpdateAssetCategoryDto): Promise<import("./entities/asset-category.entity").AssetCategory>;
+    update(id: string, updateAssetCategoryDto: UpdateAssetCategoryDto, req: any): Promise<import("./entities/asset-category.entity").AssetCategory>;
 }

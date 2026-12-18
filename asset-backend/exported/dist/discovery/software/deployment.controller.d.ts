@@ -22,7 +22,7 @@ export declare class DeploymentController {
     } | {
         status: boolean;
         message: string;
-        error: any;
+        error: string;
         deployments: any[];
         total: number;
     }>;

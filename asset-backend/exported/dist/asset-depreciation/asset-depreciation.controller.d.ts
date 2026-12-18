@@ -13,9 +13,9 @@ export declare class AssetDepreciationController {
     } | {
         success: boolean;
         message: string;
-        error: any;
+        error: string;
     }>;
-    getSerialById(body: GetSerialDto): Promise<SerialDepreciationDto>;
+    getSerialById(body: GetSerialDto, req: any): Promise<SerialDepreciationDto>;
     getBlockAssets(dto: BlockExpandRequestDto, req: any): Promise<any[]>;
     exportDepreciationExcel(res: Response, dto: DepreciationExportDto, req: any): Promise<void>;
     exportBlockReport(res: Response, dto: BlockExpandRequestDto, req: any): Promise<void>;

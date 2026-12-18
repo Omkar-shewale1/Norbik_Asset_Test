@@ -16,8 +16,11 @@ export declare class AuthController {
         status: number;
     }>;
     getMe(req: Request, response: Response): Promise<any>;
+    getSocketTicket(req: Request): Promise<{
+        ticket: string;
+        expires_in: number;
+    }>;
     fetchUserLoginProfile(req: Request, res: Response): Promise<Response<any, Record<string, any>>>;
-    getApiKey(res: any): Promise<any>;
     updatePassword(res: Response, body: {
         token?: string;
         newPassword?: string;

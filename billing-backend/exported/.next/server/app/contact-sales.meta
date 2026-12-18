@@ -1,0 +1,15 @@
+{
+  "headers": {
+    "x-nextjs-stale-time": "300",
+    "x-nextjs-prerender": "1",
+    "x-next-cache-tags": "_N_T_/layout,_N_T_/(modules)/layout,_N_T_/(modules)/contact-sales/layout,_N_T_/(modules)/contact-sales/page,_N_T_/contact-sales"
+  },
+  "routeCache": {
+    "key": "/route-cache/APP_PAGE/acbd117fec82e8d0f6d17b124a48a92c106d163025fabdc9fc9072912a45b3f0/$/contact-sales",
+    "owner": {
+      "kind": "APP_PAGE",
+      "sourceRoute": "/(modules)/contact-sales/page"
+    },
+    "isFallback": false
+  }
+}

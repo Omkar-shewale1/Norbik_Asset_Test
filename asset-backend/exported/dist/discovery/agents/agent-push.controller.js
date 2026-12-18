@@ -22,6 +22,7 @@ const audit_service_1 = require("../audit/audit.service");
 const discovery_permission_guard_1 = require("../rbac/discovery-permission.guard");
 const discovery_permissions_1 = require("../rbac/discovery-permissions");
 const agent_push_service_1 = require("./agent-push.service");
+const safe_error_message_1 = require("../../common/errors/safe-error-message");
 let AgentPushController = class AgentPushController {
     constructor(push, audit, requestContext) {
         this.push = push;
@@ -39,7 +40,7 @@ let AgentPushController = class AgentPushController {
             return { status: true, pushes: await this.push.list(this.resolveSchema(), { status, limit: limit ? Number(limit) : undefined }) };
         }
         catch (error) {
-            return { status: false, message: 'Failed to list push requests', error: error?.message ?? String(error), pushes: [] };
+            return { status: false, message: 'Failed to list push requests', error: (0, safe_error_message_1.safeErrorMessage)(error), pushes: [] };
         }
     }
     async candidates(search) {
@@ -47,7 +48,7 @@ let AgentPushController = class AgentPushController {
             return { status: true, ...(await this.push.candidates(this.resolveSchema(), search)) };
         }
         catch (error) {
-            return { status: false, message: 'Failed to load candidates', error: error?.message ?? String(error), devices: [], adComputers: [] };
+            return { status: false, message: 'Failed to load candidates', error: (0, safe_error_message_1.safeErrorMessage)(error), devices: [], adComputers: [] };
         }
     }
     async packages() {
@@ -55,7 +56,7 @@ let AgentPushController = class AgentPushController {
             return { status: true, packages: await this.push.agentPackages(this.resolveSchema()) };
         }
         catch (error) {
-            return { status: false, message: 'Failed to load agent packages', error: error?.message ?? String(error), packages: [] };
+            return { status: false, message: 'Failed to load agent packages', error: (0, safe_error_message_1.safeErrorMessage)(error), packages: [] };
         }
     }
     async request(body, req) {

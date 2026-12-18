@@ -139,7 +139,12 @@ let AssetItemsFieldsMappingService = class AssetItemsFieldsMappingService {
             }
             if (sortOrder) {
                 const [field, direction = 'ASC'] = sortOrder.split(':');
-                query.orderBy(`assetFields.${field}`, direction.toUpperCase());
+                const sortable = query.expressionMap.aliases
+                    .find((alias) => alias.name === 'assetFields')
+                    ?.metadata.columns.some((column) => column.propertyName === field);
+                if (sortable) {
+                    query.orderBy(`assetFields.${field}`, direction.toUpperCase() === 'DESC' ? 'DESC' : 'ASC');
+                }
             }
             const results = await query.getMany();
             console.log('results', results);

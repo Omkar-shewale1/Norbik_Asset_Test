@@ -50,6 +50,7 @@ let NotificationHelper = NotificationHelper_1 = class NotificationHelper {
             timeout: 10000,
             headers: {
                 'Content-Type': 'application/json',
+                'X-API-KEY': process.env.BILLING_INTERNAL_API_KEY,
             },
         });
     }
@@ -170,8 +171,7 @@ let NotificationHelper = NotificationHelper_1 = class NotificationHelper {
     async triggerEventNotification(options) {
         const { eventId, contextData, recipients, meta } = options;
         console.log('triggerEventNotification:== eventId:', eventId);
-        console.log('triggerEventNotification:== contextData:', contextData);
-        console.log('triggerEventNotification:== recipients:', recipients);
+        console.log('triggerEventNotification:== recipients count:', recipients?.length ?? 0);
         console.log('triggerEventNotification:== meta:', meta);
         console.log('============templateVariables  options==============:', options);
         const templateVariables = await this.getTemplateVariables(eventId);

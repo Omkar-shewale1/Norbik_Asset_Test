@@ -106,9 +106,9 @@ CREATE TABLE IF NOT EXISTS ${schemaName}.budget_plans (
     current_version    integer     NOT NULL DEFAULT 0, -- 0 = never published
     phasing_mode       varchar(12) NOT NULL DEFAULT 'YEARLY',
     phasing_method     varchar(8),                    -- EQUAL / MANUAL ; NULL when YEARLY
-    total_amount       numeric(14,2) NOT NULL DEFAULT 0,
-    capex_amount       numeric(14,2) NOT NULL DEFAULT 0,
-    opex_amount        numeric(14,2) NOT NULL DEFAULT 0,
+    total_amount       numeric(17,2) NOT NULL DEFAULT 0,
+    capex_amount       numeric(17,2) NOT NULL DEFAULT 0,
+    opex_amount        numeric(17,2) NOT NULL DEFAULT 0,
     remarks            text,
     is_locked          boolean  NOT NULL DEFAULT false,
     published_by       integer,
@@ -139,6 +139,12 @@ CREATE TABLE IF NOT EXISTS ${schemaName}.budget_plans (
     CONSTRAINT ck_budget_plans_amounts CHECK (total_amount >= 0 AND capex_amount >= 0 AND opex_amount >= 0),
     CONSTRAINT ck_budget_plans_locked_closed CHECK (NOT is_locked OR status_code = 40)
 );
+-- Widen aggregate totals so up to MAX_LINES entries at the per-line limit fit.
+ALTER TABLE ${schemaName}.budget_plans
+    ALTER COLUMN total_amount TYPE numeric(17,2),
+    ALTER COLUMN capex_amount TYPE numeric(17,2),
+    ALTER COLUMN opex_amount TYPE numeric(17,2);
+
 -- one live plan per financial year
 CREATE UNIQUE INDEX IF NOT EXISTS uq_budget_plans_fy
     ON ${schemaName}.budget_plans (fy_code) WHERE is_deleted = 0;

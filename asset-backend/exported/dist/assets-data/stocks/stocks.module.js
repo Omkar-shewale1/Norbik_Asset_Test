@@ -46,6 +46,7 @@ const asset_working_status_entity_1 = require("../asset-working-status/entities/
 const auth_module_1 = require("../../auth/auth.module");
 const depreciation_view_module_1 = require("../../asset-depreciation/depreciation-view.module");
 const request_context_module_1 = require("../../common/context/request-context.module");
+const policy_builder_module_1 = require("../../organizational-profile/policy-builder.module");
 let StocksModule = class StocksModule {
 };
 exports.StocksModule = StocksModule;
@@ -63,7 +64,7 @@ exports.StocksModule = StocksModule = __decorate([
                 asset_procurements_entity_1.AssetProcurement, asset_procurement_items_entity_1.AssetProcurementItem, policy_attribute_entity_1.PolicyAttribute, special_permission_master_1.SpecialPermissionsMaster, asset_working_status_entity_1.AssetWorkingStatus,
             ]),
             database_module_1.DatabaseModule, (0, common_1.forwardRef)(() => asset_items_module_1.AssetItemsModule), asset_mapping_module_1.AssetMappingModule, notification_module_1.NotificationModule, asset_events_module_1.AssetEventsModule, (0, common_1.forwardRef)(() => asset_data_module_1.AssetDataModule),
-            (0, common_1.forwardRef)(() => auth_module_1.AuthModule), depreciation_view_module_1.DepreciationViewModule, request_context_module_1.RequestContextModule
+            (0, common_1.forwardRef)(() => auth_module_1.AuthModule), depreciation_view_module_1.DepreciationViewModule, request_context_module_1.RequestContextModule, policy_builder_module_1.PolicyBuilderModule
         ],
         controllers: [stocks_controller_1.StocksController],
         providers: [stocks_service_1.StocksService, asset_stock_core_service_1.AssetStockCoreService, notifications_helper_1.NotificationHelper],

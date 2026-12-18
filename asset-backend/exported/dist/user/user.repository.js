@@ -62,7 +62,6 @@ let UserRepository = class UserRepository extends typeorm_1.Repository {
         return await bcrypt.compare(password, hash);
     }
     async findUserWithOrganizationSchema(email) {
-        console.log(email);
         const user = await this.findOne({
             where: {
                 business_email: email,
@@ -70,14 +69,12 @@ let UserRepository = class UserRepository extends typeorm_1.Repository {
             },
             relations: ['organization'],
         });
-        console.log('user', user);
         if (user) {
             return user;
         }
         return null;
     }
     async findUserWithEmail(email) {
-        console.log('email', email);
         return this.findOne({
             where: {
                 business_email: email,

@@ -15,7 +15,7 @@ export declare class EnrolmentTokenController {
         message?: undefined;
     } | {
         status: boolean;
-        message: any;
+        message: string;
         tokens: any[];
         schema?: undefined;
     }>;

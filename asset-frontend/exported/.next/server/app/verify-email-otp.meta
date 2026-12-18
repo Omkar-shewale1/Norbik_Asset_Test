@@ -3,5 +3,13 @@
     "x-nextjs-stale-time": "300",
     "x-nextjs-prerender": "1",
     "x-next-cache-tags": "_N_T_/layout,_N_T_/(auth)/layout,_N_T_/(auth)/(pages)/layout,_N_T_/(auth)/(pages)/verify-email-otp/layout,_N_T_/(auth)/(pages)/verify-email-otp/page,_N_T_/verify-email-otp"
+  },
+  "routeCache": {
+    "key": "/route-cache/APP_PAGE/dbfec1150c48bb619babbb6d6d8da72a59633ac46b9e1d6bef821804aec8e6f0/$/verify-email-otp",
+    "owner": {
+      "kind": "APP_PAGE",
+      "sourceRoute": "/(auth)/(pages)/verify-email-otp/page"
+    },
+    "isFallback": false
   }
 }

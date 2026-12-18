@@ -22,6 +22,7 @@ const user_repository_1 = require("../user/user.repository");
 const redis_module_1 = require("../common/redis/redis.module");
 const special_permission_master_1 = require("../organizational-profile/entity/policy-builder/special-permission-master");
 const policy_attribute_entity_1 = require("../organizational-profile/entity/policy-builder/policy-attribute.entity");
+const policy_builder_module_1 = require("../organizational-profile/policy-builder.module");
 let ReportsModule = class ReportsModule {
 };
 exports.ReportsModule = ReportsModule;
@@ -37,7 +38,8 @@ exports.ReportsModule = ReportsModule = __decorate([
             auth_module_1.AuthModule,
             request_context_module_1.RequestContextModule,
             organizational_profile_module_1.OrganizationalProfileModule,
-            redis_module_1.RedisModule
+            redis_module_1.RedisModule,
+            policy_builder_module_1.PolicyBuilderModule
         ],
         controllers: [reports_controller_1.ReportsController],
         providers: [reports_service_1.ReportsService],

@@ -3,5 +3,13 @@
     "x-nextjs-stale-time": "300",
     "x-nextjs-prerender": "1",
     "x-next-cache-tags": "_N_T_/layout,_N_T_/(modules)/layout,_N_T_/(modules)/agent-discovery/layout,_N_T_/(modules)/agent-discovery/page,_N_T_/agent-discovery"
+  },
+  "routeCache": {
+    "key": "/route-cache/APP_PAGE/b8e1190477b41abd3dba71ca23540ed4b59b52e30ba4c5fc7b3e360c10519ee2/$/agent-discovery",
+    "owner": {
+      "kind": "APP_PAGE",
+      "sourceRoute": "/(modules)/agent-discovery/page"
+    },
+    "isFallback": false
   }
 }

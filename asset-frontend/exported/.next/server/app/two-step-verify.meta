@@ -3,5 +3,13 @@
     "x-nextjs-stale-time": "300",
     "x-nextjs-prerender": "1",
     "x-next-cache-tags": "_N_T_/layout,_N_T_/(auth)/layout,_N_T_/(auth)/(pages)/layout,_N_T_/(auth)/(pages)/two-step-verify/layout,_N_T_/(auth)/(pages)/two-step-verify/page,_N_T_/two-step-verify"
+  },
+  "routeCache": {
+    "key": "/route-cache/APP_PAGE/8f4a38e6d55b75f7005eabbcc34848c70d6d08536cd42e8deba7ea606253e2f0/$/two-step-verify",
+    "owner": {
+      "kind": "APP_PAGE",
+      "sourceRoute": "/(auth)/(pages)/two-step-verify/page"
+    },
+    "isFallback": false
   }
 }

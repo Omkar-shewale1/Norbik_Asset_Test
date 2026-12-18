@@ -396,13 +396,14 @@ let BudgetConsumptionService = BudgetConsumptionService_1 = class BudgetConsumpt
     async buildLineAssets(s, purchases) {
         const procIds = purchases.map((p) => p.procurement_id);
         const serials = procIds.length
-            ? await this.dataSource.query(`SELECT pi.procurement_id, s.asset_stocks_unique_id, s.asset_id, s.stock_id, s.system_code, s.asset_serial_title,
+            ? await this.dataSource.query(`SELECT pi.procurement_id, s.asset_stocks_unique_id, s.asset_id, s.stock_id, s.system_code, COALESCE(NULLIF(TRIM(s.asset_serial_title), ''), a.asset_title) AS asset_serial_title,
                   s.stock_serials, s.cost_center_id, cc.cost_center_name, cc.cost_center_code,
                   s.project_id, pr.project_name, pr.project_code,
                   st.status_type_name, st.status_color_code
              FROM ${(0, budget_context_1.T)(s, 'asset_procurement_items')} pi
              JOIN ${(0, budget_context_1.T)(s, 'asset_stock_serials')} s
                ON s.procurement_item_id = pi.procurement_item_id AND COALESCE(s.is_deleted, 0) = 0
+             LEFT JOIN ${(0, budget_context_1.T)(s, 'assets')} a ON a.asset_id = s.asset_id
              LEFT JOIN ${(0, budget_context_1.T)(s, 'asset_cost_centers')} cc ON cc.cost_center_id = s.cost_center_id
              LEFT JOIN ${(0, budget_context_1.T)(s, 'asset_project')} pr ON pr.project_id = s.project_id
              LEFT JOIN ${(0, budget_context_1.T)(s, 'asset_status_types')} st ON st.status_type_id = s.current_status_id
@@ -661,7 +662,7 @@ let BudgetConsumptionService = BudgetConsumptionService_1 = class BudgetConsumpt
     }
 };
 exports.BudgetConsumptionService = BudgetConsumptionService;
-BudgetConsumptionService.UNB_SORT = ['asset_item_name', 'purchase_date', 'amount', 'vendor_name', 'ownership_status_type_name', 'invoice_no', 'reason'];
+BudgetConsumptionService.UNB_SORT = ['asset_item_name', 'purchase_date', 'amount', 'vendor_name', 'ownership_status_type_name', 'invoice_no', 'reason', 'expense_nature'];
 exports.BudgetConsumptionService = BudgetConsumptionService = BudgetConsumptionService_1 = __decorate([
     (0, common_1.Injectable)(),
     __metadata("design:paramtypes", [typeorm_1.DataSource])

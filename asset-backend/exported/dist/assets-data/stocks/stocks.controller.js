@@ -15,13 +15,16 @@ Object.defineProperty(exports, "__esModule", { value: true });
 exports.StocksController = void 0;
 const common_1 = require("@nestjs/common");
 const create_stock_dto_1 = require("./dto/create-stock.dto");
+const any_permission_1 = require("../../auth/any-permission");
+const require_permission_decorator_1 = require("../../auth/require-permission.decorator");
 const stocks_service_1 = require("./stocks.service");
+const policy_builder_service_1 = require("../../organizational-profile/policy-builder.service");
+const report_view_access_1 = require("../../reports/report-view-access");
 const api_key_guard_1 = require("../../auth/api-key.guard");
 const jwt_auth_guard_1 = require("../../auth/jwt-auth.guard");
 const crypto_utils_1 = require("../../common/encryption_decryption/crypto-utils");
 const platform_express_1 = require("@nestjs/platform-express");
-const multer_1 = require("multer");
-const path_1 = require("path");
+const tenant_file_interceptor_1 = require("../../common/upload/tenant-file.interceptor");
 const asset_mapping_service_1 = require("../../asset-mapping/asset-mapping.service");
 const list_view_dto_1 = require("../../common/listviewDTO/list-view.dto");
 const redis_service_1 = require("../../common/redis/redis.service");
@@ -29,12 +32,16 @@ const tendant_and_schema_helper_1 = require("../../common/utils/tendant_and_sche
 const ListViewDtoForExcleExport_1 = require("./dto/ListViewDtoForExcleExport");
 const update_bill_dto_1 = require("./dto/update-bill.dto");
 const stock_summary_refresh_service_1 = require("./stock-summary-refresh.service");
+const safe_error_message_1 = require("../../common/errors/safe-error-message");
+const STOCK_DOCUMENT_MAX_BYTES = 10 * 1024 * 1024;
+const ASSET_IMAGE_MAX_BYTES = 5 * 1024 * 1024;
 let StocksController = class StocksController {
-    constructor(stockService, assetMappingService, redisService, stockSummaryRefresh) {
+    constructor(stockService, assetMappingService, redisService, stockSummaryRefresh, policyBuilder) {
         this.stockService = stockService;
         this.assetMappingService = assetMappingService;
         this.redisService = redisService;
         this.stockSummaryRefresh = stockSummaryRefresh;
+        this.policyBuilder = policyBuilder;
     }
     async createStocks(files, createStockDto, req) {
         try {
@@ -52,7 +59,8 @@ let StocksController = class StocksController {
             if (files?.length) {
                 createStockDto.documents = JSON.stringify(files.map((file) => ({
                     name: file.originalname,
-                    path: `/uploads/billing_documents/${file.filename}`,
+                    path: file.storedPath ??
+                        `/uploads/billing_documents/${file.filename}`,
                     size: file.size,
                     type: file.mimetype,
                     uploadedDate: new Date(),
@@ -137,7 +145,7 @@ let StocksController = class StocksController {
         }
         catch (error) {
             console.error('Update failed:', error);
-            throw new common_1.HttpException(error.message || 'Update failed', error.status || common_1.HttpStatus.INTERNAL_SERVER_ERROR);
+            throw new common_1.HttpException((0, safe_error_message_1.safeErrorMessage)(error, 'Update failed'), error.status || common_1.HttpStatus.INTERNAL_SERVER_ERROR);
         }
     }
     async validateSerialOrLicense(serial, license) {
@@ -155,7 +163,7 @@ let StocksController = class StocksController {
             console.error('selection-preflight error:', error);
             return {
                 success: false,
-                message: error?.message || 'Preflight failed',
+                message: (0, safe_error_message_1.safeErrorMessage)(error, 'Preflight failed'),
             };
         }
     }
@@ -185,7 +193,7 @@ let StocksController = class StocksController {
             return {
                 success: false,
                 message: 'An error occurred while fetching stock serials',
-                error: error.message,
+                error: (0, safe_error_message_1.safeErrorMessage)(error),
             };
         }
     }
@@ -239,7 +247,7 @@ let StocksController = class StocksController {
             return {
                 success: false,
                 message: 'An error occurred while fetching stocks',
-                error: error.message,
+                error: (0, safe_error_message_1.safeErrorMessage)(error),
             };
         }
     }
@@ -281,7 +289,7 @@ let StocksController = class StocksController {
             return {
                 success: false,
                 message: 'An error occurred while exporting stocks',
-                error: error.message,
+                error: (0, safe_error_message_1.safeErrorMessage)(error),
             };
         }
     }
@@ -312,7 +320,7 @@ let StocksController = class StocksController {
             return res.status(common_1.HttpStatus.INTERNAL_SERVER_ERROR).json({
                 success: false,
                 message: 'An error occurred while exporting softwares',
-                error: error.message,
+                error: (0, safe_error_message_1.safeErrorMessage)(error),
             });
         }
     }
@@ -342,7 +350,7 @@ let StocksController = class StocksController {
             res.status(common_1.HttpStatus.INTERNAL_SERVER_ERROR).json({
                 success: false,
                 message: 'An error occurred while exporting software procurement details',
-                error: error.message,
+                error: (0, safe_error_message_1.safeErrorMessage)(error),
             });
         }
     }
@@ -389,7 +397,7 @@ let StocksController = class StocksController {
             return res.status(common_1.HttpStatus.INTERNAL_SERVER_ERROR).json({
                 success: false,
                 message: 'An error occurred while exporting perpetual softwares',
-                error: error.message,
+                error: (0, safe_error_message_1.safeErrorMessage)(error),
             });
         }
     }
@@ -428,7 +436,7 @@ let StocksController = class StocksController {
             return {
                 success: false,
                 message: 'Failed to fetch asset item details',
-                error: error.message,
+                error: (0, safe_error_message_1.safeErrorMessage)(error),
             };
         }
     }
@@ -459,7 +467,7 @@ let StocksController = class StocksController {
         }
         catch (error) {
             console.error('❌ Error exporting stock details:', error);
-            throw new common_1.HttpException(error.message || 'Failed to export stock details', common_1.HttpStatus.INTERNAL_SERVER_ERROR);
+            throw new common_1.HttpException((0, safe_error_message_1.safeErrorMessage)(error, 'Failed to export stock details'), common_1.HttpStatus.INTERNAL_SERVER_ERROR);
         }
     }
     async getSoftwareDetails(dto, req) {
@@ -478,7 +486,7 @@ let StocksController = class StocksController {
             return {
                 success: false,
                 message: 'Failed to fetch asset item details',
-                error: error.message,
+                error: (0, safe_error_message_1.safeErrorMessage)(error),
             };
         }
     }
@@ -498,7 +506,7 @@ let StocksController = class StocksController {
             return {
                 success: false,
                 message: 'Failed to fetch asset item details',
-                error: error.message,
+                error: (0, safe_error_message_1.safeErrorMessage)(error),
             };
         }
     }
@@ -528,7 +536,7 @@ let StocksController = class StocksController {
             res.status(500).send({
                 success: false,
                 message: 'Failed to export software procurement',
-                error: error.message,
+                error: (0, safe_error_message_1.safeErrorMessage)(error),
             });
         }
     }
@@ -554,7 +562,7 @@ let StocksController = class StocksController {
             return {
                 success: false,
                 message: 'Failed to fetch list view',
-                error: error.message,
+                error: (0, safe_error_message_1.safeErrorMessage)(error),
             };
         }
     }
@@ -576,6 +584,8 @@ let StocksController = class StocksController {
                     message: 'procurement_id is required',
                 });
             }
+            const branchIds = JSON.parse(req.cookies?.branch_access || '[]').map(Number);
+            await this.stockService.assertProcurementInBranches(procurement_id, branchIds);
             const result = await this.stockService.markProcurementForRenewal(procurement_id, Number(login_user_id), schema);
             return res.status(common_1.HttpStatus.OK).json({
                 success: true,
@@ -587,7 +597,7 @@ let StocksController = class StocksController {
             console.error('Error:', error);
             return res.status(common_1.HttpStatus.INTERNAL_SERVER_ERROR).json({
                 success: false,
-                message: error.message || 'Failed',
+                message: (0, safe_error_message_1.safeErrorMessage)(error, 'Failed'),
             });
         }
     }
@@ -627,7 +637,7 @@ let StocksController = class StocksController {
             return res.status(500).json({
                 success: false,
                 message: 'An error occurred while exporting renewals',
-                error: error.message,
+                error: (0, safe_error_message_1.safeErrorMessage)(error),
             });
         }
     }
@@ -643,6 +653,8 @@ let StocksController = class StocksController {
                 });
             }
             const userId = Number(user_id);
+            const branchIds = JSON.parse(req.cookies?.branch_access || '[]').map(Number);
+            await this.stockService.assertProcurementInBranches(procurement_id, branchIds);
             const result = await this.stockService.approveRenewal(procurement_id, userId);
             return res.status(common_1.HttpStatus.OK).json({
                 success: true,
@@ -654,7 +666,7 @@ let StocksController = class StocksController {
             console.error('Error:', error);
             return res.status(common_1.HttpStatus.INTERNAL_SERVER_ERROR).json({
                 success: false,
-                message: error.message || 'Failed to approve renewal',
+                message: (0, safe_error_message_1.safeErrorMessage)(error, 'Failed to approve renewal'),
             });
         }
     }
@@ -670,6 +682,8 @@ let StocksController = class StocksController {
                 });
             }
             const userId = Number(user_id);
+            const branchIds = JSON.parse(req.cookies?.branch_access || '[]').map(Number);
+            await this.stockService.assertProcurementInBranches(procurement_id, branchIds);
             const result = await this.stockService.cancelRenewal(procurement_id, userId);
             return res.status(common_1.HttpStatus.OK).json({
                 success: true,
@@ -681,11 +695,13 @@ let StocksController = class StocksController {
             console.error('Error:', error);
             return res.status(common_1.HttpStatus.INTERNAL_SERVER_ERROR).json({
                 success: false,
-                message: error.message || 'Failed to cancel renewal',
+                message: (0, safe_error_message_1.safeErrorMessage)(error, 'Failed to cancel renewal'),
             });
         }
     }
-    async getDetailsByProcurement(procurement_id, asset_item_id) {
+    async getDetailsByProcurement(procurement_id, asset_item_id, req) {
+        const branchIds = JSON.parse(req.cookies?.branch_access || '[]').map(Number);
+        await this.stockService.assertProcurementInBranches(Number(procurement_id), branchIds);
         const data = await this.stockService.findByProcurement(procurement_id, asset_item_id);
         return {
             status: true,
@@ -699,6 +715,8 @@ let StocksController = class StocksController {
             const userId = Number((0, crypto_utils_1.decrypt)(LoginuserId));
             const organizationID = req.cookies.organization_id;
             const decrypted_organizationID = Number((0, crypto_utils_1.decrypt)(organizationID));
+            const branchIds = JSON.parse(req.cookies?.branch_access || '[]').map(Number);
+            await this.stockService.assertProcurementInBranches(Number(body.procurement_id), branchIds);
             const result = await this.stockService.createRenewal(body.procurement_id, body.asset_item_id, body.formData, userId, body.isProrata, decrypted_organizationID, req);
             return {
                 status: true,
@@ -709,12 +727,13 @@ let StocksController = class StocksController {
         catch (error) {
             return {
                 status: false,
-                message: error.message || 'Failed to create renewal',
+                message: (0, safe_error_message_1.safeErrorMessage)(error, 'Failed to create renewal'),
             };
         }
     }
-    async getProcurementHistory(asset_item_id, procurement_id) {
-        const data = await this.stockService.getRenewalHistory(Number(asset_item_id), procurement_id ? Number(procurement_id) : undefined);
+    async getProcurementHistory(asset_item_id, procurement_id, req) {
+        const branchIds = JSON.parse(req.cookies?.branch_access || '[]').map(Number);
+        const data = await this.stockService.getRenewalHistory(Number(asset_item_id), procurement_id ? Number(procurement_id) : undefined, branchIds);
         return {
             status: true,
             message: 'Procurement history fetched successfully',
@@ -736,11 +755,12 @@ let StocksController = class StocksController {
             return {
                 success: false,
                 message: 'Failed to fetch bill edit details',
-                error: error.message,
+                error: (0, safe_error_message_1.safeErrorMessage)(error),
             };
         }
     }
     async updateStockBill(files, body, req) {
+        await (0, report_view_access_1.assertReportView)(this.policyBuilder, req, 'All Asset', 'All Asset', 'EDIT');
         const system_user_id = req.cookies.system_user_id;
         if (!system_user_id) {
             throw new common_1.HttpException('Unauthorized: No user ID found', common_1.HttpStatus.UNAUTHORIZED);
@@ -781,7 +801,8 @@ let StocksController = class StocksController {
         }
         const newDocMeta = (files ?? []).map((file) => ({
             name: file.originalname,
-            path: `/uploads/billing_documents/${file.filename}`,
+            path: file.storedPath ??
+                `/uploads/billing_documents/${file.filename}`,
             size: file.size,
             type: file.mimetype,
             uploadedDate: new Date(),
@@ -883,16 +904,15 @@ let StocksController = class StocksController {
 exports.StocksController = StocksController;
 __decorate([
     (0, common_1.Post)('create-stock'),
+    (0, require_permission_decorator_1.RequirePermission)('Asset Operation', 'ADD', 'Stock'),
     (0, common_1.UseGuards)(api_key_guard_1.ApiKeyGuard, jwt_auth_guard_1.JwtAuthGuard),
     (0, common_1.UseInterceptors)((0, platform_express_1.FilesInterceptor)('documents', 10, {
-        storage: (0, multer_1.diskStorage)({
-            destination: './uploads/billing_documents',
-            filename: (req, file, cb) => {
-                const uniqueName = 'stock-' + Date.now() + (0, path_1.extname)(file.originalname);
-                cb(null, uniqueName);
-            },
-        }),
-        limits: { fieldSize: 50 * 1024 * 1024 },
+        storage: (0, tenant_file_interceptor_1.tempDiskStorage)(),
+        limits: { fieldSize: 50 * 1024 * 1024, fileSize: STOCK_DOCUMENT_MAX_BYTES },
+    }), (0, tenant_file_interceptor_1.TenantFileInterceptor)({
+        prefix: 'stock',
+        allowedKinds: ['documents', 'images'],
+        maxBytes: STOCK_DOCUMENT_MAX_BYTES,
     })),
     __param(0, (0, common_1.UploadedFiles)()),
     __param(1, (0, common_1.Body)()),
@@ -903,6 +923,7 @@ __decorate([
 ], StocksController.prototype, "createStocks", null);
 __decorate([
     (0, common_1.Post)('update-assettitle-project-costcenter-serial'),
+    (0, require_permission_decorator_1.RequirePermission)('Single Asset View', 'EDIT', 'Specification'),
     (0, common_1.UseGuards)(api_key_guard_1.ApiKeyGuard, jwt_auth_guard_1.JwtAuthGuard),
     __param(0, (0, common_1.Body)()),
     __param(1, (0, common_1.Req)()),
@@ -1097,8 +1118,9 @@ __decorate([
 ], StocksController.prototype, "getSoftwareListView", null);
 __decorate([
     (0, common_1.Post)('upload-asset-image'),
+    (0, any_permission_1.RequireAnyPermission)((0, any_permission_1.specialRule)('Specification', 'image_edit')),
     (0, common_1.UseGuards)(api_key_guard_1.ApiKeyGuard, jwt_auth_guard_1.JwtAuthGuard),
-    (0, common_1.UseInterceptors)((0, platform_express_1.FileInterceptor)('asset_image')),
+    (0, common_1.UseInterceptors)((0, platform_express_1.FileInterceptor)('asset_image', { limits: { fileSize: ASSET_IMAGE_MAX_BYTES } })),
     __param(0, (0, common_1.UploadedFile)()),
     __param(1, (0, common_1.Body)('serial_id')),
     __param(2, (0, common_1.Res)()),
@@ -1109,6 +1131,7 @@ __decorate([
 ], StocksController.prototype, "uploadAssetImage", null);
 __decorate([
     (0, common_1.Post)('mark-procurement-renewal'),
+    (0, any_permission_1.RequireAnyPermission)((0, any_permission_1.specialRule)('Subscriptions', 'mark_renewal'), (0, any_permission_1.specialRule)('Subscriptions', 'add_license'), (0, any_permission_1.specialRule)('Perpetual Softwares', 'renew_support')),
     __param(0, (0, common_1.Body)()),
     __param(1, (0, common_1.Res)()),
     __param(2, (0, common_1.Req)()),
@@ -1137,6 +1160,7 @@ __decorate([
 ], StocksController.prototype, "exportRenewalSoftwares", null);
 __decorate([
     (0, common_1.Post)('approve-renewal'),
+    (0, any_permission_1.RequireAnyPermission)((0, any_permission_1.specialRule)('Manage Renewals', 'review_renewal')),
     __param(0, (0, common_1.Body)()),
     __param(1, (0, common_1.Req)()),
     __param(2, (0, common_1.Res)()),
@@ -1146,6 +1170,7 @@ __decorate([
 ], StocksController.prototype, "approveRenewal", null);
 __decorate([
     (0, common_1.Post)('cancel-renewal'),
+    (0, any_permission_1.RequireAnyPermission)((0, any_permission_1.specialRule)('Manage Renewals', 'cancel_renewal'), (0, any_permission_1.specialRule)('Subscriptions', 'stop_subscription')),
     __param(0, (0, common_1.Body)()),
     __param(1, (0, common_1.Req)()),
     __param(2, (0, common_1.Res)()),
@@ -1158,12 +1183,14 @@ __decorate([
     (0, common_1.UseGuards)(api_key_guard_1.ApiKeyGuard, jwt_auth_guard_1.JwtAuthGuard),
     __param(0, (0, common_1.Query)('procurement_id')),
     __param(1, (0, common_1.Query)('asset_item_id')),
+    __param(2, (0, common_1.Req)()),
     __metadata("design:type", Function),
-    __metadata("design:paramtypes", [Number, Number]),
+    __metadata("design:paramtypes", [Number, Number, Object]),
     __metadata("design:returntype", Promise)
 ], StocksController.prototype, "getDetailsByProcurement", null);
 __decorate([
     (0, common_1.Post)('create-renewal'),
+    (0, any_permission_1.RequireAnyPermission)((0, any_permission_1.actionRule)('Asset Operation', 'ADD', 'Manage Renewals'), (0, any_permission_1.specialRule)('Subscriptions', 'mark_renewal'), (0, any_permission_1.specialRule)('Subscriptions', 'add_license'), (0, any_permission_1.specialRule)('Perpetual Softwares', 'renew_support')),
     __param(0, (0, common_1.Body)()),
     __param(1, (0, common_1.Req)()),
     __metadata("design:type", Function),
@@ -1175,8 +1202,9 @@ __decorate([
     (0, common_1.UseGuards)(api_key_guard_1.ApiKeyGuard, jwt_auth_guard_1.JwtAuthGuard),
     __param(0, (0, common_1.Query)('asset_item_id')),
     __param(1, (0, common_1.Query)('procurement_id')),
+    __param(2, (0, common_1.Req)()),
     __metadata("design:type", Function),
-    __metadata("design:paramtypes", [Number, Number]),
+    __metadata("design:paramtypes", [Number, Number, Object]),
     __metadata("design:returntype", Promise)
 ], StocksController.prototype, "getProcurementHistory", null);
 __decorate([
@@ -1190,19 +1218,10 @@ __decorate([
 ], StocksController.prototype, "getBillEditDetails", null);
 __decorate([
     (0, common_1.Post)('update-bill'),
+    (0, any_permission_1.RequireAnyPermission)((0, any_permission_1.actionRule)('Single Asset View', 'EDIT', 'Billing'), (0, any_permission_1.actionRule)('Single Asset View', 'EDIT', 'Specification')),
     (0, common_1.UseGuards)(api_key_guard_1.ApiKeyGuard, jwt_auth_guard_1.JwtAuthGuard),
     (0, common_1.UseInterceptors)((0, platform_express_1.FilesInterceptor)('documents', 20, {
-        storage: (0, multer_1.diskStorage)({
-            destination: './uploads/billing_documents',
-            filename: (req, file, cb) => {
-                const timestamp = Date.now();
-                const ext = (0, path_1.extname)(file.originalname);
-                const base = file.originalname
-                    .replace(/\.[^/.]+$/, '')
-                    .replace(/\s+/g, '_');
-                cb(null, `bill-doc-${base}-${timestamp}${ext}`);
-            },
-        }),
+        storage: (0, tenant_file_interceptor_1.tempDiskStorage)(),
         fileFilter: (req, file, cb) => {
             const allowed = [
                 'image/png',
@@ -1217,6 +1236,10 @@ __decorate([
             cb(null, true);
         },
         limits: { fileSize: 10 * 1024 * 1024 },
+    }), (0, tenant_file_interceptor_1.TenantFileInterceptor)({
+        prefix: 'bill-doc',
+        allowedExtensions: ['pdf', 'png', 'jpg', 'svg'],
+        maxBytes: 10 * 1024 * 1024,
     })),
     __param(0, (0, common_1.UploadedFiles)()),
     __param(1, (0, common_1.Body)()),
@@ -1227,19 +1250,10 @@ __decorate([
 ], StocksController.prototype, "updateStockBill", null);
 __decorate([
     (0, common_1.Post)('upload-bill-document'),
+    (0, any_permission_1.RequireAnyPermission)((0, any_permission_1.specialRule)('Billing', 'upload_document')),
     (0, common_1.UseGuards)(api_key_guard_1.ApiKeyGuard, jwt_auth_guard_1.JwtAuthGuard),
     (0, common_1.UseInterceptors)((0, platform_express_1.FilesInterceptor)('documents', 20, {
-        storage: (0, multer_1.diskStorage)({
-            destination: './uploads/billing_documents',
-            filename: (req, file, cb) => {
-                const timestamp = Date.now();
-                const ext = (0, path_1.extname)(file.originalname);
-                const base = file.originalname
-                    .replace(/\.[^/.]+$/, '')
-                    .replace(/\s+/g, '_');
-                cb(null, `bill-doc-${base}-${timestamp}${ext}`);
-            },
-        }),
+        storage: (0, tenant_file_interceptor_1.tempDiskStorage)(),
         fileFilter: (req, file, cb) => {
             const allowed = [
                 'image/png',
@@ -1256,6 +1270,10 @@ __decorate([
         limits: {
             fileSize: 10 * 1024 * 1024,
         },
+    }), (0, tenant_file_interceptor_1.TenantFileInterceptor)({
+        prefix: 'bill-doc',
+        allowedExtensions: ['pdf', 'png', 'jpg', 'svg'],
+        maxBytes: 10 * 1024 * 1024,
     })),
     __param(0, (0, common_1.UploadedFiles)()),
     __param(1, (0, common_1.Body)()),
@@ -1266,6 +1284,7 @@ __decorate([
 ], StocksController.prototype, "uploadBillDocument", null);
 __decorate([
     (0, common_1.Post)('update-warranty'),
+    (0, any_permission_1.RequireAnyPermission)((0, any_permission_1.actionRule)('Single Asset View', 'EDIT', 'Warranty'), (0, any_permission_1.actionRule)('Single Asset View', 'EDIT', 'Specification')),
     (0, common_1.UseGuards)(api_key_guard_1.ApiKeyGuard, jwt_auth_guard_1.JwtAuthGuard),
     __param(0, (0, common_1.Body)()),
     __param(1, (0, common_1.Req)()),
@@ -1275,6 +1294,7 @@ __decorate([
 ], StocksController.prototype, "updateWarranty", null);
 __decorate([
     (0, common_1.Post)('update-subscription'),
+    (0, any_permission_1.RequireAnyPermission)((0, any_permission_1.actionRule)('Single Asset View', 'EDIT', 'Warranty'), (0, any_permission_1.actionRule)('Single Asset View', 'EDIT', 'Specification')),
     (0, common_1.UseGuards)(api_key_guard_1.ApiKeyGuard, jwt_auth_guard_1.JwtAuthGuard),
     __param(0, (0, common_1.Body)()),
     __param(1, (0, common_1.Req)()),
@@ -1284,6 +1304,7 @@ __decorate([
 ], StocksController.prototype, "updateSubscription", null);
 __decorate([
     (0, common_1.Post)('delete-asset-image'),
+    (0, any_permission_1.RequireAnyPermission)((0, any_permission_1.specialRule)('Specification', 'image_edit')),
     (0, common_1.UseGuards)(api_key_guard_1.ApiKeyGuard, jwt_auth_guard_1.JwtAuthGuard),
     __param(0, (0, common_1.Body)('serial_id')),
     __param(1, (0, common_1.Res)()),
@@ -1297,5 +1318,6 @@ exports.StocksController = StocksController = __decorate([
     __metadata("design:paramtypes", [stocks_service_1.StocksService,
         asset_mapping_service_1.AssetMappingService,
         redis_service_1.RedisService,
-        stock_summary_refresh_service_1.StockSummaryRefreshService])
+        stock_summary_refresh_service_1.StockSummaryRefreshService,
+        policy_builder_service_1.PolicyBuilderService])
 ], StocksController);

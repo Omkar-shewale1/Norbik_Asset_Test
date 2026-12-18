@@ -46,6 +46,7 @@ exports.MailService = void 0;
 const common_1 = require("@nestjs/common");
 const nodemailer = __importStar(require("nodemailer"));
 const mail_config_service_1 = require("./mail-config.service");
+const safe_error_message_1 = require("../errors/safe-error-message");
 let MailService = class MailService {
     constructor(mailConfigService) {
         this.mailConfigService = mailConfigService;
@@ -86,7 +87,7 @@ let MailService = class MailService {
         }
         catch (error) {
             console.error('Error sending email:', error);
-            return { success: false, message: 'Failed to send email', error: error.message };
+            return { success: false, message: 'Failed to send email', error: (0, safe_error_message_1.safeErrorMessage)(error) };
         }
     }
 };

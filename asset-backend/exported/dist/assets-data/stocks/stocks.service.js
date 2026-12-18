@@ -49,8 +49,6 @@ exports.StocksService = void 0;
 const common_1 = require("@nestjs/common");
 const crypto = __importStar(require("crypto"));
 const typeorm_1 = require("@nestjs/typeorm");
-const fs = __importStar(require("fs"));
-const path = __importStar(require("path"));
 const asset_depreciation_service_1 = require("../../asset-depreciation/asset-depreciation.service");
 const asset_events_service_1 = require("../../asset-events/asset-events.service");
 const asset_events_entity_1 = require("../../asset-events/entities/asset-events.entity");
@@ -81,6 +79,7 @@ const special_permission_master_1 = require("../../organizational-profile/entity
 const cache_service_helper_1 = require("../../utils/cache-service-helper");
 const typeorm_2 = require("typeorm");
 const XlsxPopulate = __importStar(require("xlsx-populate"));
+const excel_export_formatting_1 = require("../../common/excel/excel-export-formatting");
 const asset_category_entity_1 = require("../asset-categories/entities/asset-category.entity");
 const asset_data_service_1 = require("../asset-data/asset-data.service");
 const asset_field_category_entity_1 = require("../asset-fields/entities/asset-field-category.entity");
@@ -99,11 +98,27 @@ const stocks_entity_1 = require("./entities/stocks.entity");
 const v_asset_stock_serials_view_entity_1 = require("./entities/v-asset-stock-serials-view.entity");
 const view_asset_stock_details_1 = require("./entities/view_asset_stock_details");
 const stock_summary_refresh_service_1 = require("./stock-summary-refresh.service");
+const tenant_uploads_1 = require("../../common/upload/tenant-uploads");
+const safe_error_message_1 = require("../../common/errors/safe-error-message");
+const ASSET_IMAGE_MAX_BYTES = 5 * 1024 * 1024;
 const MODEL_NAME_SORT_EXPR = `LOWER(COALESCE(MIN(v.model_name), ''))`;
 const MANUFACTURER_NAME_SORT_EXPR = `LOWER(COALESCE(MIN(v.manufacturer_name), ''))`;
 const TEXT_SORT_ALIASES = {
     model_name: 'model_name_sort',
     manufacturer_name: 'manufacturer_name_sort',
+};
+const FULL_DETAILS_SORT_ALIASES = {
+    astId: 'system_code',
+    displayname: 'asset_title',
+    displayName: 'asset_title',
+    serialNumber: 'stock_serials',
+    serial_number: 'stock_serials',
+    assignType: 'assigned_type',
+    assignTo: 'assigned_to_name',
+    allocationDate: 'allocation_date',
+    purchaseDate: 'purchase_date',
+    manufacturer: 'manufacturer_name',
+    model: 'model_name',
 };
 let StocksService = class StocksService {
     constructor(stockRepository, dataSource, redis, assetEventsService, redisService, assetDataService, assetMappingRepository, userRepo, assetStockSerialsRepository, assetProcurementItemRepository, assetProcurementRepository, assetWarrantyDetailsRepository, AssetTransferHistory, assetRepository, vendorRepository, licenceRepo, AssetItem, viewRepo, locationsRepo, assetFieldCategoryRepository, stockViewRepo, softwareViewRepo, perpetualSoftwareRepo, AssetProcurement, specialPermissionRepo, policyAttrRepo, notificationHelper, depViewService, stockSummaryRefresh, requestContext, dropdownCache) {
@@ -140,6 +155,9 @@ let StocksService = class StocksService {
         this.dropdownCache = dropdownCache;
     }
     scheduleStockRefreshFromContext() {
+        void this.redisService
+            .delByPattern('sidebar-count:*')
+            .catch((e) => console.error('[sidebar-count] invalidate failed:', e));
         try {
             const encryptedOrg = this.requestContext.get('organization_id');
             if (!encryptedOrg)
@@ -341,7 +359,7 @@ let StocksService = class StocksService {
                 createStockDto.subscription_details = safeParse(createStockDto.subscription_details);
                 if (!Array.isArray(createStockDto.assetDetails) ||
                     !createStockDto.assetDetails.length) {
-                    throw new Error('Asset details missing');
+                    throw new common_1.BadRequestException('Asset details missing');
                 }
                 const requestedQuantity = Number(createStockDto.quantity ?? createStockDto.assetDetails.length);
                 if (!Number.isInteger(requestedQuantity) || requestedQuantity <= 0) {
@@ -353,7 +371,7 @@ let StocksService = class StocksService {
                     select: ['asset_id', 'asset_item_id', 'asset_main_category_id', 'asset_sub_category_id', 'asset_description'],
                 });
                 if (!asset)
-                    throw new Error('Asset not found');
+                    throw new common_1.NotFoundException('Asset not found');
                 const { asset_item_id, asset_main_category_id, asset_sub_category_id } = asset;
                 const assetItem = await manager.getRepository(asset_item_entity_1.AssetItem).findOne({
                     where: { asset_item_id },
@@ -672,7 +690,7 @@ let StocksService = class StocksService {
             catch (error) {
                 if (error instanceof common_1.HttpException)
                     throw error;
-                throw new common_1.InternalServerErrorException(error.message || 'Stock creation failed');
+                throw new common_1.InternalServerErrorException((0, safe_error_message_1.safeErrorMessage)(error, 'Stock creation failed'));
             }
         });
         await this.stockSummaryRefresh.refreshNow(organizationID);
@@ -733,6 +751,7 @@ let StocksService = class StocksService {
         headers.forEach((_, i) => {
             sheet.column(i + 1).width(headers[i].length + 10);
         });
+        (0, excel_export_formatting_1.formatExcelTable)(sheet);
         return await workbook.outputAsync();
     }
     async getUserByPublicID(public_user_id) {
@@ -910,7 +929,11 @@ let StocksService = class StocksService {
             const limit = Math.min(Math.max(Number(dto.pagination?.limit || 10), 1), 100);
             const searchArray = dto.search || [];
             const filters = dto.filters || [];
-            const sortArray = dto.sort || [];
+            const sortArray = (dto.sort || []).map((sort) => sort.column === 'asset_used_by'
+                ? { ...sort, column: 'assigned_to_name' }
+                : sort.column === 'asset_location'
+                    ? { ...sort, column: 'location_name' }
+                    : sort);
             const rangeFilters = dto.range_filters || [];
             const dateBetween = dto.date_between;
             const cursorToken = typeof d.cursor === 'string' ? d.cursor : null;
@@ -987,6 +1010,7 @@ let StocksService = class StocksService {
                 .createQueryBuilder()
                 .select(['v.*'])
                 .from(viewName, 'v')
+                .addSelect(`COALESCE(NULLIF(TRIM((SELECT s.asset_serial_title FROM ${schema}.asset_stock_serials s WHERE s.asset_stocks_unique_id = v.asset_stocks_unique_id)), ''), (SELECT a.asset_title FROM ${schema}.assets a WHERE a.asset_id = v.asset_id))`, 'resolved_asset_title')
                 .where('1=1');
             const hasSoftwareFilter = filters?.some(f => ['is_software', 'item_type', 'sub_category_id', 'main_category_id', 'sub_category_name', 'asset_main_category_name', 'asset_item_id', 'procurement_id', 'type'].includes(f.column));
             if (!hasSoftwareFilter) {
@@ -1021,7 +1045,7 @@ WITH matched AS (
       AND (
             serial.stock_serials ILIKE $1
          OR serial.system_code ILIKE $1
-         OR serial.asset_serial_title ILIKE $1
+         OR COALESCE(NULLIF(TRIM(serial.asset_serial_title), ''), (SELECT asset.asset_title FROM ${schema}.assets asset WHERE asset.asset_id = serial.asset_id)) ILIKE $1
       )
 
     UNION
@@ -1116,6 +1140,17 @@ LIMIT 5000;
                     qb.andWhere(`v.item_type::text IN (:...item_type)`, {
                         item_type: f.values,
                     });
+                    continue;
+                }
+                if (f.column === 'assign_type') {
+                    const types = f.values
+                        .map((t) => String(t).trim().toUpperCase())
+                        .filter(Boolean);
+                    if (types.length) {
+                        qb.andWhere(`v.target_type::text IN (:...assign_types)`, {
+                            assign_types: types,
+                        });
+                    }
                     continue;
                 }
                 if (f.column === 'type') {
@@ -1248,10 +1283,7 @@ LIMIT 5000;
                         rangeFilters.some((rf) => rf.column && rf.column !== 'purchase_date') ||
                         (!!dateBetween?.column && dateBetween.column !== 'purchase_date');
                     if (mustUseView) {
-                        if (isSearching) {
-                            count = searchMatchedCount ?? 0;
-                        }
-                        else {
+                        {
                             count = await this.dataSource
                                 .createQueryBuilder()
                                 .select('COUNT(*)', 'count')
@@ -1399,13 +1431,14 @@ LIMIT 5000;
             console.timeEnd('countQuery');
             const sortableMap = {
                 system_code: 'v.system_code',
-                asset_title: 'v.asset_title',
+                asset_title: `COALESCE(NULLIF(TRIM((SELECT s.asset_serial_title FROM ${schema}.asset_stock_serials s WHERE s.asset_stocks_unique_id = v.asset_stocks_unique_id)), ''), (SELECT a.asset_title FROM ${schema}.assets a WHERE a.asset_id = v.asset_id))`,
                 stock_serials: 'v.stock_serials',
                 item_type: 'v.item_type',
                 asset_item_name: 'v.asset_item_name',
                 asset_status_type_name: 'v.asset_status_type_name',
-                asset_used_by: 'v.asset_used_by',
-                asset_location: 'v.asset_location',
+                working_status_type_name: 'v.working_status_type_name',
+                assigned_to_name: 'v.assigned_to_name',
+                location_name: 'v.location_name',
                 purchase_date: 'v.purchase_date',
                 asset_stocks_unique_id: 'v.asset_stocks_unique_id',
             };
@@ -1501,6 +1534,10 @@ LIMIT 5000;
             const rawRows = usingOffset
                 ? await qb.getRawMany()
                 : await qb.limit(limit + 1).getRawMany();
+            rawRows.forEach((row) => {
+                row.asset_title = row.resolved_asset_title ?? row.asset_title;
+                delete row.resolved_asset_title;
+            });
             console.timeEnd('totalExecution');
             const total = count;
             const totalPages = total != null && total > 0
@@ -1924,7 +1961,7 @@ LIMIT 5000;
                     results.push({
                         asset_id: createStockDto.asset_id,
                         asset_title: 'N/A',
-                        error: error.message,
+                        error: (0, safe_error_message_1.safeErrorMessage)(error),
                         status: 'FAILED',
                     });
                 }
@@ -2182,9 +2219,9 @@ LIMIT 5000;
               (CASE WHEN a_source.asset_sub_category_id = 7 THEN m.target_id ELSE m.asset_stocks_unique_id END) AS host_serial_id,
               (CASE WHEN a_source.asset_sub_category_id = 7 THEN m.asset_stocks_unique_id ELSE m.target_id END) AS guest_serial_id,
               COALESCE(ass_host.system_code, 'ID ' || (CASE WHEN a_source.asset_sub_category_id = 7 THEN m.target_id ELSE m.asset_stocks_unique_id END)::text) AS host_system_code,
-              COALESCE(ass_host.asset_serial_title, a_host.asset_title, 'Host') AS host_name,
+              COALESCE(NULLIF(TRIM(ass_host.asset_serial_title), ''), a_host.asset_title, 'Host') AS host_name,
               COALESCE(ass_guest.system_code, 'ID ' || (CASE WHEN a_source.asset_sub_category_id = 7 THEN m.asset_stocks_unique_id ELSE m.target_id END)::text) AS guest_system_code,
-              COALESCE(ass_guest.asset_serial_title, a_guest.asset_title, 'Guest VM') AS guest_name
+              COALESCE(NULLIF(TRIM(ass_guest.asset_serial_title), ''), a_guest.asset_title, 'Guest VM') AS guest_name
             FROM ${schema}.asset_mapping m
             LEFT JOIN ${schema}.asset_stock_serials ass_source ON ass_source.asset_stocks_unique_id = m.asset_stocks_unique_id
             LEFT JOIN ${schema}.assets a_source ON a_source.asset_id = ass_source.asset_id
@@ -2204,9 +2241,9 @@ LIMIT 5000;
               m.mapping_id,
               (CASE WHEN m.target_type = 'SOFTWARE' THEN m.asset_stocks_unique_id ELSE m.target_id END) AS device_serial_id,
               COALESCE(ass_dev.system_code, 'ID ' || (CASE WHEN m.target_type = 'SOFTWARE' THEN m.asset_stocks_unique_id ELSE m.target_id END)::text) AS device_system_code,
-              COALESCE(ass_dev.asset_serial_title, a_dev.asset_title, 'Device') AS device_name,
+              COALESCE(NULLIF(TRIM(ass_dev.asset_serial_title), ''), a_dev.asset_title, 'Device') AS device_name,
               (CASE WHEN m.target_type = 'SOFTWARE' THEN m.target_id ELSE m.asset_stocks_unique_id END) AS software_id,
-              COALESCE(ass_sw.asset_serial_title, a_sw.asset_title, 'Software') AS software_name,
+              COALESCE(NULLIF(TRIM(ass_sw.asset_serial_title), ''), a_sw.asset_title, 'Software') AS software_name,
               ass_sw.system_code AS software_code
             FROM ${schema}.asset_mapping m
             LEFT JOIN ${schema}.asset_stock_serials ass_dev ON ass_dev.asset_stocks_unique_id = (CASE WHEN m.target_type = 'SOFTWARE' THEN m.asset_stocks_unique_id ELSE m.target_id END)
@@ -2441,7 +2478,7 @@ LIMIT 5000;
             AND (
               serial.stock_serials ILIKE $1
               OR serial.system_code ILIKE $1
-              OR serial.asset_serial_title ILIKE $1
+              OR COALESCE(NULLIF(TRIM(serial.asset_serial_title), ''), (SELECT asset.asset_title FROM ${schema}.assets asset WHERE asset.asset_id = serial.asset_id)) ILIKE $1
             )
 
           UNION
@@ -2531,6 +2568,16 @@ LIMIT 5000;
                     params.push(f.values);
                     continue;
                 }
+                if (f.column === 'assign_type') {
+                    const types = f.values
+                        .map((t) => String(t).trim().toUpperCase())
+                        .filter(Boolean);
+                    if (types.length) {
+                        whereConditions.push(`v.target_type::text = ANY($${paramCounter++}::text[])`);
+                        params.push(types);
+                    }
+                    continue;
+                }
                 if (f.column === 'type') {
                     const val = f.values?.[0];
                     if (val === 'ASSIGNED') {
@@ -2604,23 +2651,27 @@ LIMIT 5000;
             }
             const sortableMap = {
                 system_code: 'v.system_code',
-                asset_title: 'v.asset_title',
+                asset_title: "COALESCE(NULLIF(TRIM(serial_title_fallback.asset_serial_title), ''), asset_title_fallback.asset_title)",
                 stock_serials: 'v.stock_serials',
                 item_type: 'v.item_type',
                 asset_item_name: 'v.asset_item_name',
                 asset_status_type_name: 'v.asset_status_type_name',
-                asset_used_by: 'v.asset_used_by',
-                asset_location: 'v.asset_location',
+                working_status_type_name: 'v.working_status_type_name',
+                asset_used_by: 'v.assigned_to_name',
+                assigned_to_name: 'v.assigned_to_name',
+                asset_location: 'v.location_name',
+                location_name: 'v.location_name',
                 purchase_date: 'v.purchase_date',
                 asset_stocks_unique_id: 'v.asset_stocks_unique_id',
             };
             let orderByClause = 'v.asset_stocks_unique_id DESC';
-            if (sortArray.length > 0) {
-                const orderParts = sortArray.map((s) => {
-                    const column = sortableMap[s.column] || `v.${s.column}`;
+            const exportSorts = sortArray.filter((s) => sortableMap[s?.column]);
+            if (exportSorts.length > 0) {
+                const orderParts = exportSorts.map((s) => {
                     const direction = s.order?.toUpperCase() === 'DESC' ? 'DESC' : 'ASC';
-                    return `${column} ${direction}`;
+                    return `${sortableMap[s.column]} ${direction} ${direction === 'DESC' ? 'NULLS LAST' : 'NULLS FIRST'}`;
                 });
+                orderParts.push(`v.asset_stocks_unique_id ${exportSorts[0].order?.toUpperCase() === 'DESC' ? 'DESC' : 'ASC'}`);
                 orderByClause = orderParts.join(', ');
             }
             const viewName = `${schema}.v_asset_stock_serials`;
@@ -2628,14 +2679,21 @@ LIMIT 5000;
                 ? `WHERE ${whereConditions.join(' AND ')}`
                 : '';
             const query = `
-      SELECT 
-        v.*
+      SELECT
+        v.*,
+        COALESCE(NULLIF(TRIM(serial_title_fallback.asset_serial_title), ''), asset_title_fallback.asset_title) AS resolved_asset_title
       FROM ${viewName} v
+      LEFT JOIN ${schema}.asset_stock_serials serial_title_fallback ON serial_title_fallback.asset_stocks_unique_id = v.asset_stocks_unique_id
+      LEFT JOIN ${schema}.assets asset_title_fallback ON asset_title_fallback.asset_id = v.asset_id
       ${whereClause}
       ORDER BY ${orderByClause}
       LIMIT ${EXPORT_ROW_CAP + 1}
     `;
             const rawRows = await this.dataSource.query(query, params);
+            rawRows.forEach((row) => {
+                row.asset_title = row.resolved_asset_title ?? row.asset_title;
+                delete row.resolved_asset_title;
+            });
             if (rawRows.length > EXPORT_ROW_CAP) {
                 throw new common_1.HttpException(`This export matches more than ${EXPORT_ROW_CAP.toLocaleString()} assets. ` +
                     `Narrow the filters and try again.`, common_1.HttpStatus.PAYLOAD_TOO_LARGE);
@@ -2699,6 +2757,7 @@ LIMIT 5000;
             headers.forEach((_, i) => {
                 sheet.column(i + 1).width(Math.max(headers[i].length + 15, 20));
             });
+            (0, excel_export_formatting_1.formatExcelTable)(sheet);
             return await workbook.outputAsync();
         }
         catch (error) {
@@ -2875,6 +2934,7 @@ LIMIT 5000;
                 total_asset_quantity: totalAssetExpr,
                 total_assigned_quantity: totalAssignedExpr,
                 total_in_stock_quantity: totalInStockExpr,
+                total_scrap_quantity: totalScrapExpr,
                 asset_item_id: 'v.asset_item_id',
             };
             const idColumn = 'asset_item_id';
@@ -3151,14 +3211,17 @@ LIMIT 5000;
             const columnMap = {
                 asset_item_name: 'v.asset_item_name',
                 total_asset_quantity: totalAssetExpr,
+                total_assigned_quantity: totalAssignedExpr,
                 total_in_stock_quantity: totalInStockExpr,
+                total_scrap_quantity: totalScrapExpr,
                 asset_item_id: 'v.asset_item_id',
             };
-            if (sortArray.length > 0) {
-                sortArray.forEach((s) => {
-                    const orderCol = columnMap[s.column] || `v.${s.column}`;
-                    qb.addOrderBy(orderCol, s.order?.toUpperCase() === 'DESC' ? 'DESC' : 'ASC');
+            const exportSorts = sortArray.filter((s) => columnMap[s?.column]);
+            if (exportSorts.length > 0) {
+                exportSorts.forEach((s) => {
+                    qb.addOrderBy(columnMap[s.column], s.order?.toUpperCase() === 'DESC' ? 'DESC' : 'ASC', s.order?.toUpperCase() === 'DESC' ? 'NULLS LAST' : 'NULLS FIRST');
                 });
+                qb.addOrderBy('v.asset_item_id', exportSorts[0].order?.toUpperCase() === 'DESC' ? 'DESC' : 'ASC');
             }
             else {
                 qb.orderBy('v.asset_item_name', 'ASC');
@@ -3223,6 +3286,7 @@ LIMIT 5000;
                 });
                 sheet.column(i + 1).width(Math.min(maxDataLength + 10, 50));
             });
+            (0, excel_export_formatting_1.formatExcelTable)(sheet);
             return await workbook.outputAsync();
         }
         catch (error) {
@@ -3339,7 +3403,7 @@ LIMIT 5000;
             const sortColumn = requested.column && columnMap[requested.column] ? requested.column : defaultSort.column;
             const sortDbColumn = columnMap[sortColumn] || sortColumn;
             const requestedOrder = String(requested.order || defaultSort.order).toUpperCase() === 'ASC' ? 'ASC' : 'DESC';
-            qb.orderBy(sortDbColumn, requestedOrder, 'NULLS LAST');
+            qb.orderBy(sortDbColumn, requestedOrder, requestedOrder === 'DESC' ? 'NULLS LAST' : 'NULLS FIRST');
             qb.addOrderBy('v.asset_item_id', requestedOrder);
             const rawRows = await qb.getRawMany();
             const data = rawRows.map((row) => ({
@@ -3394,6 +3458,7 @@ LIMIT 5000;
                 });
                 sheet.column(i + 1).width(Math.min(maxDataLength + 10, 50));
             });
+            (0, excel_export_formatting_1.formatExcelTable)(sheet);
             return await workbook.outputAsync();
         }
         catch (error) {
@@ -3433,7 +3498,7 @@ LIMIT 5000;
                 'serial.stock_id AS stock_id',
                 'serial.asset_id AS asset_id',
                 'serial.information_fields AS information_fields',
-                'asset.asset_title AS asset_title',
+                `COALESCE(NULLIF(TRIM(serial.asset_serial_title), ''), asset.asset_title) AS asset_title`,
                 'man.manufacturer_name AS manufacturer_name',
                 'mod.model_name AS model_name',
                 'stock.location_id AS location_id',
@@ -3498,7 +3563,7 @@ LIMIT 5000;
                 system_code: 'serial.system_code',
                 stock_id: 'serial.stock_id',
                 asset_id: 'serial.asset_id',
-                asset_title: 'asset.asset_title',
+                asset_title: "COALESCE(NULLIF(TRIM(serial.asset_serial_title), ''), asset.asset_title)",
                 manufacturer_name: 'man.manufacturer_name',
                 model_name: 'mod.model_name',
                 location_id: 'stock.location_id',
@@ -3507,10 +3572,24 @@ LIMIT 5000;
                 purchase_date: 'procurement.purchase_date',
                 mapping_id: 'mapping.mapping_id',
                 allocation_date: 'mapping.created_at',
+                stock_serials: 'serial.stock_serials',
+                assigned_type: 'mapping.target_type::text',
+                assigned_to_name: `CASE
+          WHEN mapping.target_type = 'USER' THEN CONCAT(u.first_name, ' ', u.last_name)
+          WHEN mapping.target_type = 'BRANCH' THEN b.branch_name
+          WHEN mapping.target_type = 'DEPARTMENT' THEN d.department_name
+          ELSE '-'
+        END`,
+                ...(type === 'SCRAP'
+                    ? { scrap_date: 'scrap.scrap_date', scrapped_by: 'scrap.scrapped_by' }
+                    : {}),
             };
-            const orderByColumn = sortField && sortableMap[sortField] ? sortableMap[sortField] : 'serial.asset_stocks_unique_id';
+            const sortKey = sortField ? FULL_DETAILS_SORT_ALIASES[sortField] || sortField : undefined;
+            const orderByColumn = sortKey && sortableMap[sortKey] ? sortableMap[sortKey] : 'serial.asset_stocks_unique_id';
             const orderByOrder = sortDirection === 'DESC' ? 'DESC' : 'ASC';
-            serialQuery.orderBy(orderByColumn, orderByOrder);
+            serialQuery
+                .orderBy(orderByColumn, orderByOrder, orderByOrder === 'DESC' ? 'NULLS LAST' : 'NULLS FIRST')
+                .addOrderBy('serial.asset_stocks_unique_id', orderByOrder);
             const data = await serialQuery.getRawMany();
             const workbook = await XlsxPopulate.fromBlankAsync();
             const sheet = workbook.sheet(0);
@@ -3596,6 +3675,7 @@ LIMIT 5000;
             headers.forEach((_, i) => {
                 sheet.column(i + 1).width(20);
             });
+            (0, excel_export_formatting_1.formatExcelTable)(sheet);
             return await workbook.outputAsync();
         }
         catch (error) {
@@ -3610,6 +3690,7 @@ LIMIT 5000;
                 dto: dto,
                 schema: dto.schema,
                 login_user_id: dto.login_user_id,
+                branchIds,
             });
             const cached = await this.redisService.get(cacheKey);
             if (cached) {
@@ -3627,12 +3708,12 @@ LIMIT 5000;
             const cursorToken = typeof d.cursor === 'string' ? d.cursor : null;
             const direction = d.direction === 'prev' ? 'prev' : 'next';
             const jumpToLast = d.jumpToLast === true || dto.isLastPageMode === true;
-            const jumpPage = d.page
+            let jumpPage = d.page
                 ? Number(d.page)
                 : dto.pagination?.page
                     ? Number(dto.pagination.page)
                     : undefined;
-            const usingOffset = !!jumpPage && jumpPage > 1 && !jumpToLast;
+            let usingOffset = !!jumpPage && jumpPage > 1 && !jumpToLast;
             const knownTotalRaw = d.knownTotal ?? d.known_total;
             const knownTotalVal = knownTotalRaw != null && !Number.isNaN(Number(knownTotalRaw))
                 ? Number(knownTotalRaw)
@@ -3764,9 +3845,12 @@ LIMIT 5000;
                     idColumn,
                     idDbColumn,
                     cursor: null,
-                    direction: 'prev',
+                    direction: 'next',
                     predicate: 'having',
                 });
+                jumpPage = totalItems > 0 ? Math.max(1, Math.ceil(totalItems / limit)) : 1;
+                usingOffset = true;
+                (0, keyset_pagination_1.applyOffsetRaw)(qb, jumpPage, limit);
             }
             else if (usingOffset) {
                 plan = (0, keyset_pagination_1.buildKeyset)({
@@ -3871,6 +3955,7 @@ LIMIT 5000;
                 dto: dto,
                 schema: dto.schema,
                 login_user_id: dto.login_user_id,
+                branchIds,
             });
             const cached = await this.redisService.get(cacheKey);
             if (cached) {
@@ -3888,17 +3973,18 @@ LIMIT 5000;
             const cursorToken = typeof d.cursor === 'string' ? d.cursor : null;
             const direction = d.direction === 'prev' ? 'prev' : 'next';
             const jumpToLast = d.jumpToLast === true || dto.isLastPageMode === true;
-            const jumpPage = d.page
+            let jumpPage = d.page
                 ? Number(d.page)
                 : dto.pagination?.page
                     ? Number(dto.pagination.page)
                     : undefined;
-            const usingOffset = !!jumpPage && jumpPage > 1 && !jumpToLast;
+            let usingOffset = !!jumpPage && jumpPage > 1 && !jumpToLast;
             const knownTotalRaw = d.knownTotal ?? d.known_total;
             const knownTotalVal = knownTotalRaw != null && !Number.isNaN(Number(knownTotalRaw))
                 ? Number(knownTotalRaw)
                 : null;
             let locationIds = null;
+            let branchScopeCond = null;
             const qb = this.perpetualSoftwareRepo
                 .createQueryBuilder('v')
                 .select([
@@ -3922,11 +4008,12 @@ LIMIT 5000;
                 const allowedLocationIds = lbmRows.map((r) => r.location_mapping_id);
                 console.log('branchIds vk', branchIds);
                 console.log('allowedLocationIds', allowedLocationIds);
+                branchScopeCond =
+                    allowedLocationIds.length > 0
+                        ? '(v.location_id IN (:...allowedLocationIds) OR v.location_id IS NULL OR v.location_id = 0)'
+                        : '(v.location_id IS NULL OR v.location_id = 0)';
                 if (allowedLocationIds.length > 0) {
-                    qb.andWhere('(v.location_id IN (:...allowedLocationIds) OR v.location_id IS NULL OR v.location_id = 0)', { allowedLocationIds });
-                }
-                else {
-                    qb.andWhere('(v.location_id IS NULL OR v.location_id = 0)');
+                    qb.setParameter('allowedLocationIds', allowedLocationIds);
                 }
             }
             const allowedFilterColumns = {
@@ -3974,50 +4061,18 @@ LIMIT 5000;
                 });
             });
             const useLocFilter = !!(locationIds && locationIds.length > 0);
-            const totalAssetExpr = useLocFilter
-                ? `COALESCE(
-        SUM(
-          CASE
-            WHEN v.location_id IN (:...locationIds)
-            THEN v.total_asset_quantity
-            ELSE 0
-          END
-        ),
-      0)`
-                : 'COALESCE(SUM(v.total_asset_quantity), 0)';
-            const totalAssignedExpr = useLocFilter
-                ? `COALESCE(
-        SUM(
-          CASE
-            WHEN v.location_id IN (:...locationIds)
-            THEN v.total_assigned_quantity
-            ELSE 0
-          END
-        ),
-      0)`
-                : 'COALESCE(SUM(v.total_assigned_quantity), 0)';
-            const totalInStockExpr = useLocFilter
-                ? `COALESCE(
-        SUM(
-          CASE
-            WHEN v.location_id IN (:...locationIds)
-            THEN v.total_in_stock_quantity
-            ELSE 0
-          END
-        ),
-      0)`
-                : 'COALESCE(SUM(v.total_in_stock_quantity), 0)';
-            const totalScrapExpr = useLocFilter
-                ? `COALESCE(
-        SUM(
-          CASE
-            WHEN v.location_id IN (:...locationIds)
-            THEN v.total_scrap_quantity
-            ELSE 0
-          END
-        ),
-      0)`
-                : 'COALESCE(SUM(v.total_scrap_quantity), 0)';
+            const scopeConds = [];
+            if (branchScopeCond)
+                scopeConds.push(branchScopeCond);
+            if (useLocFilter)
+                scopeConds.push('v.location_id IN (:...locationIds)');
+            const sumQty = (col) => scopeConds.length
+                ? `COALESCE(SUM(CASE WHEN ${scopeConds.join(' AND ')} THEN v.${col} ELSE 0 END), 0)`
+                : `COALESCE(SUM(v.${col}), 0)`;
+            const totalAssetExpr = sumQty('total_asset_quantity');
+            const totalAssignedExpr = sumQty('total_assigned_quantity');
+            const totalInStockExpr = sumQty('total_in_stock_quantity');
+            const totalScrapExpr = sumQty('total_scrap_quantity');
             qb.addSelect(totalAssetExpr, 'total_asset_quantity');
             qb.addSelect(totalAssignedExpr, 'total_assigned_quantity');
             qb.addSelect(totalInStockExpr, 'total_in_stock_quantity');
@@ -4094,9 +4149,12 @@ LIMIT 5000;
                     idColumn,
                     idDbColumn,
                     cursor: null,
-                    direction: 'prev',
+                    direction: 'next',
                     predicate: 'having',
                 });
+                jumpPage = totalItems > 0 ? Math.max(1, Math.ceil(totalItems / limit)) : 1;
+                usingOffset = true;
+                (0, keyset_pagination_1.applyOffsetRaw)(qb, jumpPage, limit);
             }
             else if (usingOffset) {
                 plan = (0, keyset_pagination_1.buildKeyset)({
@@ -4337,10 +4395,10 @@ LIMIT 5000;
                 sortArray.forEach((s) => {
                     const col = allowedSortColumns[s.column];
                     if (col) {
-                        qb.addOrderBy(col, s.order === 'DESC' ? 'DESC' : 'ASC');
+                        qb.addOrderBy(col, s.order === 'DESC' ? 'DESC' : 'ASC', s.order === 'DESC' ? 'NULLS LAST' : 'NULLS FIRST');
                     }
                 });
-                qb.addOrderBy('v.asset_item_id', 'DESC');
+                qb.addOrderBy('v.asset_item_id', sortArray[0]?.order === 'DESC' ? 'DESC' : 'ASC');
             }
             else {
                 qb.orderBy('v.asset_item_id', 'DESC');
@@ -4388,6 +4446,7 @@ LIMIT 5000;
                 });
                 sheet.column(i + 1).width(Math.min(maxDataLength + 10, 50));
             });
+            (0, excel_export_formatting_1.formatExcelTable)(sheet);
             return await workbook.outputAsync();
         }
         catch (error) {
@@ -4471,7 +4530,7 @@ LIMIT 5000;
                 'NULL AS mapping_id',
                 'serial.asset_stocks_unique_id AS asset_stocks_unique_id',
                 'serial.asset_id AS asset_id',
-                'asset.asset_title AS asset_title',
+                `COALESCE(NULLIF(TRIM(serial.asset_serial_title), ''), asset.asset_title) AS asset_title`,
                 'main_category.main_category_name AS main_category',
                 'sub_category.sub_category_name AS sub_category',
                 'item.asset_item_name AS item_name',
@@ -4508,7 +4567,7 @@ LIMIT 5000;
             const jumpToLast = isLastPageMode === true;
             const jumpPage = page ? Number(page) : undefined;
             const usingOffset = !cursorToken && !!jumpPage && jumpPage > 1 && !jumpToLast;
-            const knownTotalVal = knownTotal != null && !Number.isNaN(Number(knownTotal))
+            const knownTotalVal = knownTotal != null && !Number.isNaN(Number(knownTotal)) && Number(knownTotal) > 0
                 ? Number(knownTotal)
                 : null;
             let sanitizedLocationFilter = null;
@@ -4552,8 +4611,22 @@ LIMIT 5000;
                 .createQueryBuilder('serial')
                 .leftJoin('serial.asset_data', 'asset')
                 .leftJoin('serial.stock', 'stock')
-                .leftJoin('serial.asset_mappings', 'mapping', 'mapping.is_deleted = 0 AND mapping.is_active = 1 AND (mapping.target_type NOT IN (\'SOFTWARE\', \'ASSET\') OR mapping.target_type IS NULL)')
-                .leftJoin(asset_mapping_entity_1.AssetMappingRepository, 'parent_mapping', `parent_mapping.is_deleted = 0 AND parent_mapping.is_active = 1 AND (parent_mapping.relation_type IN ('REL-006', 'REL-007') OR parent_mapping.target_type IN ('ASSET', 'SOFTWARE')) AND parent_mapping.target_id = serial.asset_stocks_unique_id`)
+                .leftJoin('serial.asset_mappings', 'mapping', `mapping.is_deleted = 0 AND mapping.is_active = 1 AND (mapping.target_type NOT IN ('SOFTWARE', 'ASSET') OR mapping.target_type IS NULL)
+           AND mapping.mapping_id = (
+             SELECT m1.mapping_id FROM asset_mapping m1
+             WHERE m1.asset_stocks_unique_id = serial.asset_stocks_unique_id
+               AND m1.is_deleted = 0 AND m1.is_active = 1
+               AND (m1.target_type NOT IN ('SOFTWARE', 'ASSET') OR m1.target_type IS NULL)
+             ORDER BY m1.created_at DESC, m1.mapping_id DESC
+             LIMIT 1)`)
+                .leftJoin(asset_mapping_entity_1.AssetMappingRepository, 'parent_mapping', `parent_mapping.is_deleted = 0 AND parent_mapping.is_active = 1 AND (parent_mapping.relation_type IN ('REL-006', 'REL-007') OR parent_mapping.target_type IN ('ASSET', 'SOFTWARE')) AND parent_mapping.target_id = serial.asset_stocks_unique_id
+           AND parent_mapping.mapping_id = (
+             SELECT m2.mapping_id FROM asset_mapping m2
+             WHERE m2.target_id = serial.asset_stocks_unique_id
+               AND m2.is_deleted = 0 AND m2.is_active = 1
+               AND (m2.relation_type IN ('REL-006', 'REL-007') OR m2.target_type IN ('ASSET', 'SOFTWARE'))
+             ORDER BY m2.created_at DESC, m2.mapping_id DESC
+             LIMIT 1)`)
                 .leftJoin(asset_stock_serials_entity_1.AssetStockSerials, 'parent_serial', 'parent_serial.asset_stocks_unique_id = parent_mapping.asset_stocks_unique_id')
                 .leftJoin(asset_datum_entity_1.AssetDatum, 'parent_asset', 'parent_asset.asset_id = parent_serial.asset_id')
                 .leftJoin('parent_asset.asset_item', 'parent_item')
@@ -4575,7 +4648,7 @@ LIMIT 5000;
                 'serial.stock_id AS stock_id',
                 'serial.asset_id AS asset_id',
                 'serial.information_fields AS information_fields',
-                'asset.asset_title AS asset_title',
+                `COALESCE(NULLIF(TRIM(serial.asset_serial_title), ''), asset.asset_title) AS asset_title`,
                 'item.license_metric AS license_metric',
                 'item.item_type AS item_type',
                 'main_category.main_category_name AS main_category_name',
@@ -4594,7 +4667,7 @@ LIMIT 5000;
           WHEN mapping.target_type = 'USER' THEN CONCAT(u.first_name, ' ', u.last_name)
           WHEN mapping.target_type = 'BRANCH' THEN b.branch_name
           WHEN mapping.target_type = 'DEPARTMENT' THEN d.department_name
-          WHEN parent_mapping.mapping_id IS NOT NULL THEN CONCAT(COALESCE(parent_item.asset_item_name, parent_asset.asset_title, 'Device'), ' (', COALESCE(parent_serial.system_code, parent_serial.stock_serials, CONCAT('ID: ', parent_serial.asset_stocks_unique_id)), ')')
+          WHEN parent_mapping.mapping_id IS NOT NULL THEN CONCAT(COALESCE(NULLIF(TRIM(parent_serial.asset_serial_title), ''), parent_item.asset_item_name, parent_asset.asset_title, 'Device'), ' (', COALESCE(parent_serial.system_code, parent_serial.stock_serials, CONCAT('ID: ', parent_serial.asset_stocks_unique_id)), ')')
           ELSE '-'
         END AS assigned_to_name`,
             ])
@@ -4621,7 +4694,13 @@ LIMIT 5000;
                 serialQuery
                     .leftJoin(scrap_entity_1.AssetScrap, 'scrap', `scrap.asset_stocks_unique_id = serial.asset_stocks_unique_id
            AND scrap.is_deleted = 0
-           AND scrap.is_active = 1`)
+           AND scrap.is_active = 1
+           AND scrap.scrap_id = (
+             SELECT s1.scrap_id FROM asset_scrap s1
+             WHERE s1.asset_stocks_unique_id = serial.asset_stocks_unique_id
+               AND s1.is_deleted = 0 AND s1.is_active = 1
+             ORDER BY s1.scrap_id DESC
+             LIMIT 1)`)
                     .addSelect([
                     'scrap.scrap_date AS scrap_date',
                     'scrap.scrapped_by AS scrapped_by',
@@ -4636,7 +4715,7 @@ LIMIT 5000;
                 system_code: 'serial.system_code',
                 stock_id: 'serial.stock_id',
                 asset_id: 'serial.asset_id',
-                asset_title: 'asset.asset_title',
+                asset_title: "COALESCE(NULLIF(TRIM(serial.asset_serial_title), ''), asset.asset_title)",
                 manufacturer_name: 'man.manufacturer_name',
                 model_name: 'mod.model_name',
                 location_id: 'stock.location_id',
@@ -4645,7 +4724,22 @@ LIMIT 5000;
                 purchase_date: 'procurement.purchase_date',
                 mapping_id: 'COALESCE(mapping.mapping_id, parent_mapping.mapping_id)',
                 allocation_date: 'COALESCE(mapping.created_at, parent_mapping.created_at)',
+                stock_serials: 'serial.stock_serials',
+                assigned_type: 'COALESCE(mapping.target_type, parent_mapping.target_type)::text',
+                assigned_to_name: `CASE
+          WHEN mapping.target_type = 'USER' THEN CONCAT(u.first_name, ' ', u.last_name)
+          WHEN mapping.target_type = 'BRANCH' THEN b.branch_name
+          WHEN mapping.target_type = 'DEPARTMENT' THEN d.department_name
+          WHEN parent_mapping.mapping_id IS NOT NULL THEN CONCAT(COALESCE(NULLIF(TRIM(parent_serial.asset_serial_title), ''), parent_item.asset_item_name, parent_asset.asset_title, 'Device'), ' (', COALESCE(parent_serial.system_code, parent_serial.stock_serials, CONCAT('ID: ', parent_serial.asset_stocks_unique_id)), ')')
+          ELSE '-'
+        END`,
+                ...(type === 'SCRAP'
+                    ? { scrap_date: 'scrap.scrap_date', scrapped_by: 'scrap.scrapped_by' }
+                    : {}),
             };
+            if (sortField && FULL_DETAILS_SORT_ALIASES[sortField]) {
+                sortField = FULL_DETAILS_SORT_ALIASES[sortField];
+            }
             const idColumn = 'asset_stocks_unique_id';
             const idDbColumn = 'serial.asset_stocks_unique_id';
             const defaultSort = {
@@ -4655,12 +4749,14 @@ LIMIT 5000;
             const sortArray = sortField && sortableMap[sortField]
                 ? [{ column: sortField, order: defaultSort.order }]
                 : [];
-            const isTimestampSort = sortField === 'purchase_date' || sortField === 'allocation_date';
+            const isTimestampSort = sortField === 'purchase_date' ||
+                sortField === 'allocation_date' ||
+                sortField === 'scrap_date';
             const cloneForCount = serialQuery.clone();
-            cloneForCount.offset(0).limit(0);
+            cloneForCount.offset(undefined).limit(undefined);
             const countQb = this.dataSource
                 .createQueryBuilder()
-                .select('COUNT(*)', 'count')
+                .select('COUNT(DISTINCT sub.asset_stocks_unique_id)', 'count')
                 .from(`(${cloneForCount.getQuery()})`, 'sub')
                 .setParameters(cloneForCount.getParameters());
             const total = knownTotalVal != null
@@ -4710,9 +4806,12 @@ LIMIT 5000;
                     timestampSort: isTimestampSort,
                 });
             }
+            const pageSize = jumpToLast && total != null && totalPages != null
+                ? total - (totalPages - 1) * limit
+                : limit;
             const rawRows = usingOffset
                 ? await serialQuery.getRawMany()
-                : await serialQuery.limit(limit + 1).getRawMany();
+                : await serialQuery.limit(pageSize + 1).getRawMany();
             let data;
             let meta;
             if (usingOffset) {
@@ -4747,7 +4846,7 @@ LIMIT 5000;
             else {
                 const pageResult = (0, keyset_pagination_1.finalizePage)({
                     rows: rawRows,
-                    limit,
+                    limit: pageSize,
                     plan,
                     idColumn,
                     hadCursor: !!cursorToken,
@@ -4873,7 +4972,7 @@ LIMIT 5000;
                 'serial.stock_id AS stock_id',
                 'serial.asset_id AS asset_id',
                 'serial.information_fields AS information_fields',
-                'asset.asset_title AS asset_title',
+                `COALESCE(NULLIF(TRIM(serial.asset_serial_title), ''), asset.asset_title) AS asset_title`,
                 'man.manufacturer_name AS manufacturer_name',
                 'mod.model_name AS model_name',
                 'stock.location_id AS location_id',
@@ -4894,7 +4993,7 @@ LIMIT 5000;
           WHEN mapping.target_type = 'USER' THEN CONCAT(u.first_name, ' ', u.last_name)
           WHEN mapping.target_type = 'BRANCH' THEN b.branch_name
           WHEN mapping.target_type = 'DEPARTMENT' THEN d.department_name
-          WHEN host_mapping.mapping_id IS NOT NULL THEN CONCAT(COALESCE(host_serial.system_code, 'ID ' || host_serial.asset_stocks_unique_id::text), ' (', COALESCE(host_serial.asset_serial_title, host_asset.asset_title, 'Host'), ')')
+          WHEN host_mapping.mapping_id IS NOT NULL THEN CONCAT(COALESCE(host_serial.system_code, 'ID ' || host_serial.asset_stocks_unique_id::text), ' (', COALESCE(NULLIF(TRIM(host_serial.asset_serial_title), ''), host_asset.asset_title, 'Host'), ')')
           ELSE '-'
         END AS assigned_to_name`,
                 'sub.sub_start_date AS sub_start_date',
@@ -4933,16 +5032,16 @@ LIMIT 5000;
         WHEN mapping.target_type='USER' THEN CONCAT(u.first_name,' ',u.last_name)
         WHEN mapping.target_type='BRANCH' THEN b.branch_name
         WHEN mapping.target_type='DEPARTMENT' THEN d.department_name
-        WHEN host_mapping.mapping_id IS NOT NULL THEN CONCAT(COALESCE(host_serial.system_code, 'ID ' || host_serial.asset_stocks_unique_id::text), ' (', COALESCE(host_serial.asset_serial_title, host_asset.asset_title, 'Host'), ')')
+        WHEN host_mapping.mapping_id IS NOT NULL THEN CONCAT(COALESCE(host_serial.system_code, 'ID ' || host_serial.asset_stocks_unique_id::text), ' (', COALESCE(NULLIF(TRIM(host_serial.asset_serial_title), ''), host_asset.asset_title, 'Host'), ')')
         ELSE '-'
       END`;
             const sortableMap = {
-                asset_title: 'asset.asset_title',
+                asset_title: "COALESCE(NULLIF(TRIM(serial.asset_serial_title), ''), asset.asset_title)",
                 stock_serials: 'serial.stock_serials',
                 serial_number: 'serial.stock_serials',
                 manufacturer_name: 'man.manufacturer_name',
                 model_name: 'mod.model_name',
-                assigned_type: `CASE WHEN host_mapping.mapping_id IS NOT NULL THEN 'SOFTWARE' ELSE mapping.target_type END`,
+                assigned_type: `(CASE WHEN host_mapping.mapping_id IS NOT NULL THEN 'SOFTWARE' ELSE mapping.target_type END)::text`,
                 assigned_to_name: assignedToExpr,
                 purchase_date: 'procurement.purchase_date',
                 allocation_date: 'COALESCE(mapping.created_at, host_mapping.created_at)',
@@ -5127,9 +5226,13 @@ LIMIT 5000;
                     sanitizedLocationFilter = null;
                 }
             }
-            const targetProcurementIds = procurement_id
-                ? [procurement_id]
-                : await this.getAllLinkedProcurementIds(procurement_id);
+            let targetProcurementIds = [];
+            if (procurement_id) {
+                targetProcurementIds = await this.getAllLinkedProcurementIds(procurement_id);
+                if (!targetProcurementIds.length) {
+                    targetProcurementIds = [procurement_id];
+                }
+            }
             const procurementItems = await this.assetProcurementItemRepository.find({
                 select: ['procurement_item_id'],
                 where: {
@@ -5246,7 +5349,7 @@ LIMIT 5000;
                 'serial.stock_id AS stock_id',
                 'serial.asset_id AS asset_id',
                 'serial.information_fields AS information_fields',
-                'asset.asset_title AS asset_title',
+                `COALESCE(NULLIF(TRIM(serial.asset_serial_title), ''), asset.asset_title) AS asset_title`,
                 'item.license_metric AS license_metric',
                 'item.item_type AS item_type',
                 'man.manufacturer_name AS manufacturer_name',
@@ -5269,7 +5372,7 @@ LIMIT 5000;
           WHEN mapping.target_type = 'USER' THEN CONCAT(u.first_name, ' ', u.last_name)
           WHEN mapping.target_type = 'BRANCH' THEN b.branch_name
           WHEN mapping.target_type = 'DEPARTMENT' THEN d.department_name
-          WHEN host_mapping.mapping_id IS NOT NULL THEN CONCAT(COALESCE(host_serial.system_code, 'ID ' || host_serial.asset_stocks_unique_id::text), ' (', COALESCE(host_serial.asset_serial_title, host_asset.asset_title, 'Host'), ')')
+          WHEN host_mapping.mapping_id IS NOT NULL THEN CONCAT(COALESCE(host_serial.system_code, 'ID ' || host_serial.asset_stocks_unique_id::text), ' (', COALESCE(NULLIF(TRIM(host_serial.asset_serial_title), ''), host_asset.asset_title, 'Host'), ')')
           ELSE '-'
         END AS assigned_to_name`,
                 'sub.sub_start_date AS sub_start_date',
@@ -5310,18 +5413,19 @@ LIMIT 5000;
         WHEN mapping.target_type='USER' THEN CONCAT(u.first_name,' ',u.last_name)
         WHEN mapping.target_type='BRANCH' THEN b.branch_name
         WHEN mapping.target_type='DEPARTMENT' THEN d.department_name
-        WHEN host_mapping.mapping_id IS NOT NULL THEN CONCAT(COALESCE(host_serial.system_code, 'ID ' || host_serial.asset_stocks_unique_id::text), ' (', COALESCE(host_serial.asset_serial_title, host_asset.asset_title, 'Host'), ')')
+        WHEN host_mapping.mapping_id IS NOT NULL THEN CONCAT(COALESCE(host_serial.system_code, 'ID ' || host_serial.asset_stocks_unique_id::text), ' (', COALESCE(NULLIF(TRIM(host_serial.asset_serial_title), ''), host_asset.asset_title, 'Host'), ')')
         ELSE '-'
       END`;
             const sortableMap = {
                 purchase_date: 'procurement.purchase_date',
-                asset_title: 'asset.asset_title',
+                asset_title: "COALESCE(NULLIF(TRIM(serial.asset_serial_title), ''), asset.asset_title)",
                 stock_serials: 'serial.stock_serials',
                 serial_number: 'serial.stock_serials',
                 manufacturer_name: 'man.manufacturer_name',
                 model_name: 'mod.model_name',
-                assigned_type: `CASE WHEN host_mapping.mapping_id IS NOT NULL THEN 'SOFTWARE' ELSE mapping.target_type END`,
+                assigned_type: `(CASE WHEN host_mapping.mapping_id IS NOT NULL THEN 'SOFTWARE' ELSE mapping.target_type END)::text`,
                 assigned_to_name: assignedToExpr,
+                allocation_date: 'COALESCE(mapping.created_at, host_mapping.created_at)',
                 asset_stocks_unique_id: 'serial.asset_stocks_unique_id',
             };
             const sortAliasMap = {
@@ -5340,6 +5444,8 @@ LIMIT 5000;
                 assignedType: 'assigned_type',
                 assigned_to_name: 'assigned_to_name',
                 assignedToName: 'assigned_to_name',
+                allocation_date: 'allocation_date',
+                allocationDate: 'allocation_date',
             };
             const normalizedSortField = sortField
                 ? sortAliasMap[sortField]
@@ -5354,7 +5460,8 @@ LIMIT 5000;
             const sortArray = normalizedSortField && sortableMap[normalizedSortField]
                 ? [{ column: normalizedSortField, order: sortOrder }]
                 : [];
-            const isTimestampSort = normalizedSortField === 'purchase_date';
+            const isTimestampSort = normalizedSortField === 'purchase_date' ||
+                normalizedSortField === 'allocation_date';
             const cloneForCount = serialQuery.clone();
             cloneForCount.expressionMap.limit = undefined;
             cloneForCount.expressionMap.offset = undefined;
@@ -5524,7 +5631,7 @@ LIMIT 5000;
                 'serial.asset_stocks_unique_id AS asset_stocks_unique_id',
                 'serial.stock_serials AS stock_serials',
                 'serial.system_code AS system_code',
-                'asset.asset_title AS asset_title',
+                `COALESCE(NULLIF(TRIM(serial.asset_serial_title), ''), asset.asset_title) AS asset_title`,
                 'mod.model_name AS model_name',
                 'man.manufacturer_name AS manufacturer_name',
                 'procurement.purchase_date AS purchase_date',
@@ -5591,13 +5698,14 @@ LIMIT 5000;
       END`;
             const sortableMap = {
                 purchase_date: 'procurement.purchase_date',
-                asset_title: 'asset.asset_title',
+                asset_title: "COALESCE(NULLIF(TRIM(serial.asset_serial_title), ''), asset.asset_title)",
                 stock_serials: 'serial.stock_serials',
                 serial_number: 'serial.stock_serials',
                 manufacturer_name: 'man.manufacturer_name',
                 model_name: 'mod.model_name',
-                assigned_type: 'mapping.target_type',
+                assigned_type: 'mapping.target_type::text',
                 assigned_to_name: assignedToExpr,
+                allocation_date: 'mapping.created_at',
                 asset_stocks_unique_id: 'serial.asset_stocks_unique_id',
             };
             const sortAliasMap = {
@@ -5616,12 +5724,14 @@ LIMIT 5000;
                 assignedType: 'assigned_type',
                 assigned_to_name: 'assigned_to_name',
                 assignedToName: 'assigned_to_name',
+                allocation_date: 'allocation_date',
+                allocationDate: 'allocation_date',
             };
             const normalizedSortField = sortField ? sortAliasMap[sortField] : undefined;
             const orderDir = sortDirection === 'DESC' ? 'DESC' : 'ASC';
             if (normalizedSortField && sortableMap[normalizedSortField]) {
                 const sortCol = sortableMap[normalizedSortField];
-                qb.orderBy(sortCol, orderDir, 'NULLS LAST').addOrderBy('serial.asset_stocks_unique_id', orderDir);
+                qb.orderBy(sortCol, orderDir, orderDir === 'DESC' ? 'NULLS LAST' : 'NULLS FIRST').addOrderBy('serial.asset_stocks_unique_id', orderDir);
             }
             else {
                 qb.orderBy('serial.asset_stocks_unique_id', 'DESC');
@@ -5702,6 +5812,7 @@ LIMIT 5000;
                 });
                 sheet.column(i + 1).width(Math.min(maxDataLength + 10, 50));
             });
+            (0, excel_export_formatting_1.formatExcelTable)(sheet);
             return await workbook.outputAsync();
         }
         catch (error) {
@@ -5755,6 +5866,8 @@ LIMIT 5000;
             const knownTotalVal = knownTotal != null && !Number.isNaN(Number(knownTotal))
                 ? Number(knownTotal)
                 : null;
+            const jumpPage = page && Number(page) > 0 ? Number(page) : undefined;
+            const usingOffset = !!jumpPage && jumpPage > 1 && !jumpToLast && !cursorToken;
             let ids = [];
             if (procurement_id) {
                 ids = await this.getAllLinkedProcurementIds(procurement_id);
@@ -5956,6 +6069,21 @@ LIMIT 5000;
                     timestampSort: isTimestampSort,
                 });
             }
+            else if (usingOffset) {
+                plan = (0, keyset_pagination_1.buildKeyset)({
+                    qb,
+                    columnMap: sortableMap,
+                    sort: sortArray,
+                    defaultSort,
+                    idColumn,
+                    idDbColumn,
+                    cursor: null,
+                    direction: 'next',
+                    predicate: 'having',
+                    timestampSort: isTimestampSort,
+                });
+                (0, keyset_pagination_1.applyOffsetRaw)(qb, jumpPage, pageLimit);
+            }
             else {
                 plan = (0, keyset_pagination_1.buildKeyset)({
                     qb,
@@ -5970,14 +6098,40 @@ LIMIT 5000;
                     timestampSort: isTimestampSort,
                 });
             }
-            const rawRows = await qb.limit(pageLimit + 1).getRawMany();
-            const pageResult = (0, keyset_pagination_1.finalizePage)({
-                rows: rawRows,
-                limit: pageLimit,
-                plan,
-                idColumn,
-                hadCursor: !!cursorToken,
-            });
+            const rawRows = usingOffset
+                ? await qb.getRawMany()
+                : await qb.limit(pageLimit + 1).getRawMany();
+            let pageResult;
+            if (usingOffset) {
+                const first = rawRows[0];
+                const last = rawRows[rawRows.length - 1];
+                pageResult = {
+                    data: rawRows,
+                    startCursor: first
+                        ? (0, keyset_pagination_1.encodeCursor)({
+                            v: first[plan.sortColumn] ?? null,
+                            id: first[idColumn],
+                        })
+                        : null,
+                    endCursor: last
+                        ? (0, keyset_pagination_1.encodeCursor)({
+                            v: last[plan.sortColumn] ?? null,
+                            id: last[idColumn],
+                        })
+                        : null,
+                    hasNextPage: totalPages != null ? jumpPage < totalPages : false,
+                    hasPrevPage: jumpPage > 1,
+                };
+            }
+            else {
+                pageResult = (0, keyset_pagination_1.finalizePage)({
+                    rows: rawRows,
+                    limit: pageLimit,
+                    plan,
+                    idColumn,
+                    hadCursor: !!cursorToken,
+                });
+            }
             if (jumpToLast) {
                 pageResult.hasNextPage = false;
                 pageResult.hasPrevPage =
@@ -5987,7 +6141,11 @@ LIMIT 5000;
                 page: pageResult,
                 limit: pageLimit,
                 total: totalItems,
-                currentPage: jumpToLast && totalPages != null ? totalPages : 1,
+                currentPage: usingOffset
+                    ? jumpPage
+                    : jumpToLast && totalPages != null
+                        ? totalPages
+                        : 1,
             });
             return {
                 success: true,
@@ -6146,7 +6304,7 @@ LIMIT 5000;
             };
             const orderDir = String(sortDirection).toUpperCase() === 'DESC' ? 'DESC' : 'ASC';
             const orderCol = sortMap[sortField] || `DATE(procurement.purchase_date)`;
-            qb.orderBy(orderCol, orderDir).addOrderBy('proc_item.procurement_item_id', 'DESC');
+            qb.orderBy(orderCol, orderDir, orderDir === 'DESC' ? 'NULLS LAST' : 'NULLS FIRST').addOrderBy('proc_item.procurement_item_id', orderDir);
             const rawRows = await qb.getRawMany();
             const workbook = await XlsxPopulate.fromBlankAsync();
             const sheet = workbook.sheet(0);
@@ -6188,6 +6346,7 @@ LIMIT 5000;
             headers.forEach((_, i) => {
                 sheet.column(i + 1).width(20);
             });
+            (0, excel_export_formatting_1.formatExcelTable)(sheet);
             return await workbook.outputAsync();
         }
         catch (error) {
@@ -6233,14 +6392,14 @@ LIMIT 5000;
             if (!currentAsset) {
                 throw new Error('Asset not found');
             }
-            const uploadDir = path.join(process.cwd(), 'uploads', 'asset-image');
-            if (!fs.existsSync(uploadDir)) {
-                fs.mkdirSync(uploadDir, { recursive: true });
-            }
-            const fileName = `asset-${Date.now()}-${file.originalname}`;
-            const fullPath = path.join(uploadDir, fileName);
-            fs.writeFileSync(fullPath, file.buffer);
-            const dbPath = `/uploads/asset-image/${fileName}`;
+            const saved = await (0, tenant_uploads_1.saveTenantBuffer)(file?.buffer, {
+                orgId: (0, tenant_uploads_1.getVerifiedOrgId)(req),
+                prefix: 'asset',
+                originalName: file?.originalname,
+                allowedExtensions: ['png', 'jpg', 'webp', 'gif', 'svg'],
+                maxBytes: ASSET_IMAGE_MAX_BYTES,
+            });
+            const dbPath = saved.storedPath;
             await queryRunner.manager
                 .createQueryBuilder()
                 .update(asset_stock_serials_entity_1.AssetStockSerials)
@@ -6282,6 +6441,19 @@ LIMIT 5000;
         finally {
             await queryRunner.release();
         }
+    }
+    async assertProcurementInBranches(procurementId, branchIds = []) {
+        if (!branchIds?.length)
+            return;
+        const row = await this.assetProcurementItemRepository
+            .createQueryBuilder('api')
+            .leftJoin(location_branch_mapping_entity_1.LocationBranchMapping, 'loc', 'loc.location_mapping_id = api.location_id')
+            .select('api.procurement_item_id', 'procurement_item_id')
+            .where('api.procurement_id = :procurementId', { procurementId })
+            .andWhere('loc.branch_id IN (:...branchIds)', { branchIds })
+            .getRawOne();
+        if (!row)
+            throw new common_1.NotFoundException('Procurement not found');
     }
     async markProcurementForRenewal(procurement_id, login_user_id, schema) {
         const queryRunner = this.dataSource.createQueryRunner();
@@ -6357,12 +6529,12 @@ LIMIT 5000;
     }
     async getRenewalSoftwares(dto, branchIds = []) {
         try {
-            const cacheKey = (0, cache_service_helper_1.buildListCacheKey)({
+            const cacheKey = `${(0, cache_service_helper_1.buildListCacheKey)({
                 prefix: 'renewalSoftwares-list',
                 dto: dto,
                 schema: dto.schema,
                 login_user_id: dto.login_user_id,
-            });
+            })}:br${[...branchIds].sort((a, b) => a - b).join(',')}`;
             console.log('cacheKey', cacheKey);
             const cached = await this.redisService.get(cacheKey);
             if (cached) {
@@ -6400,8 +6572,8 @@ LIMIT 5000;
         ELSE 6
       END`;
             const sortColumnMap = {
-                asset_item_name: 'asset_item_name',
-                software_name: 'asset_item_name',
+                asset_item_name: 'MAX(v.asset_item_name)',
+                software_name: 'MAX(v.asset_item_name)',
                 publisher: 'MAX(v.manufacturer_name)',
                 license_type: 'proc.subscription_type',
                 billing_frequency: billingFrequencyRankExpression,
@@ -6409,11 +6581,13 @@ LIMIT 5000;
                 billing_frequency_sort_rank: billingFrequencyRankExpression,
                 total_quantity: 'total_quantity',
                 quantity: 'total_quantity',
-                total_asset_quantity: 'total_asset_quantity',
+                total_asset_quantity: 'COALESCE(MAX(v.total_asset_quantity),0)',
+                total_assigned_quantity: 'COALESCE(MAX(v.total_assigned_quantity),0)',
                 renewal_date: 'proc.next_renewal_date',
                 next_renewal_date: 'proc.next_renewal_date',
                 date: 'proc.next_renewal_date',
                 renewal_status: 'rs.working_status_type_name',
+                renewal_status_name: 'rs.working_status_type_name',
                 created_at: 'proc.created_at',
             };
             const requestedSort = dto.sort?.[0];
@@ -6424,6 +6598,7 @@ LIMIT 5000;
                 billing_frequency: 'billing_frequency_sort_rank',
                 date: 'next_renewal_date',
                 renewal_date: 'next_renewal_date',
+                renewal_status: 'renewal_status_name',
             };
             const keysetSort = requestedSort
                 ? [{
@@ -6707,6 +6882,7 @@ q.total_quantity
                 sheet.cell(rowIndex, 7).value(row.next_renewal_date ? new Date(row.next_renewal_date).toLocaleDateString('en-GB') : '-');
                 sheet.cell(rowIndex, 8).value(row.renewal_status_name || 'Unknown');
             });
+            (0, excel_export_formatting_1.formatExcelTable)(sheet);
             return await workbook.outputAsync();
         }
         catch (error) {
@@ -6994,7 +7170,7 @@ q.total_quantity
             if (error?.code === '22003') {
                 throw new common_1.BadRequestException('One of the renewal values is too large (GST % must be 0–100, amounts below 1,00,00,00,00,000, quantity up to 99,999). Please correct and try again.');
             }
-            throw new common_1.InternalServerErrorException(error?.message || 'Failed to create renewal');
+            throw new common_1.InternalServerErrorException((0, safe_error_message_1.safeErrorMessage)(error, 'Failed to create renewal'));
         }
     }
     validateRenewalNumbers(formData) {
@@ -7351,7 +7527,7 @@ q.total_quantity
             return null;
         return Number(value);
     }
-    async getRenewalHistory(asset_item_id, procurement_id) {
+    async getRenewalHistory(asset_item_id, procurement_id, branchIds = []) {
         try {
             console.log('Fetching history for asset_item_id:', asset_item_id);
             const serials = await this.assetStockSerialsRepository
@@ -7360,8 +7536,10 @@ q.total_quantity
                 .leftJoinAndSelect('item.procurement', 'procurement')
                 .leftJoinAndSelect('procurement.vendor', 'vendor')
                 .leftJoinAndSelect('procurement.ownership_status', 'ownership_status')
+                .leftJoin(location_branch_mapping_entity_1.LocationBranchMapping, 'hloc', 'hloc.location_mapping_id = item.location_id')
                 .where('serial.asset_item_id = :asset_item_id', { asset_item_id })
                 .andWhere('serial.is_deleted = 0')
+                .andWhere(branchIds?.length ? 'hloc.branch_id IN (:...branchIds)' : '1 = 1', { branchIds })
                 .orderBy('serial.created_at', 'ASC')
                 .getMany();
             console.log('Total serial records found:', serials.length);
@@ -7489,6 +7667,7 @@ q.total_quantity
                 .where('item.procurement_item_id = :procurement_item_id', {
                 procurement_item_id,
             })
+                .andWhere(branchIds?.length ? 'location.branch_id IN (:...branchIds)' : '1 = 1', { branchIds })
                 .getRawOne();
             if (!details)
                 throw new common_1.NotFoundException('Procurement item not found');
@@ -8211,7 +8390,7 @@ q.total_quantity
             catch (error) {
                 if (error instanceof common_1.HttpException)
                     throw error;
-                throw new common_1.InternalServerErrorException(error.message || 'Bill update failed');
+                throw new common_1.InternalServerErrorException((0, safe_error_message_1.safeErrorMessage)(error, 'Bill update failed'));
             }
         });
     }
@@ -8233,7 +8412,8 @@ q.total_quantity
                     throw new common_1.NotFoundException(`Procurement item ${dto.procurement_item_id} not found`);
                 const newDocMeta = (files ?? []).map((file) => ({
                     name: file.originalname,
-                    path: `/uploads/billing_documents/${file.filename}`,
+                    path: file.storedPath ??
+                        `/uploads/billing_documents/${file.filename}`,
                     size: file.size,
                     type: file.mimetype,
                     uploadedDate: new Date(),
@@ -8466,7 +8646,7 @@ q.total_quantity
             catch (error) {
                 if (error instanceof common_1.HttpException)
                     throw error;
-                throw new common_1.InternalServerErrorException(error.message || 'Warranty update failed');
+                throw new common_1.InternalServerErrorException((0, safe_error_message_1.safeErrorMessage)(error, 'Warranty update failed'));
             }
         });
     }
@@ -8621,7 +8801,7 @@ q.total_quantity
             catch (error) {
                 if (error instanceof common_1.HttpException)
                     throw error;
-                throw new common_1.InternalServerErrorException(error.message || 'Subscription update failed');
+                throw new common_1.InternalServerErrorException((0, safe_error_message_1.safeErrorMessage)(error, 'Subscription update failed'));
             }
         });
     }
@@ -8666,11 +8846,11 @@ q.total_quantity
             if (!currentAsset.asset_image) {
                 throw new Error('No image to delete');
             }
-            const filePath = path.join(process.cwd(), currentAsset.asset_image);
+            const callerOrgId = req?.authContext?.organizationId;
             try {
-                if (fs.existsSync(filePath)) {
-                    fs.unlinkSync(filePath);
-                }
+                await (0, tenant_uploads_1.deleteStoredFile)(currentAsset.asset_image, {
+                    orgId: (0, tenant_uploads_1.isValidOrgId)(callerOrgId) ? callerOrgId : undefined,
+                });
             }
             catch (fileErr) {
                 console.error('Error deleting asset image file:', fileErr.message);

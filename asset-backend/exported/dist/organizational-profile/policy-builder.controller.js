@@ -14,8 +14,10 @@ var __param = (this && this.__param) || function (paramIndex, decorator) {
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.PolicyBuilderController = void 0;
 const common_1 = require("@nestjs/common");
+const special_permission_1 = require("../common/session/special-permission");
 const api_key_guard_1 = require("../auth/api-key.guard");
 const jwt_auth_guard_1 = require("../auth/jwt-auth.guard");
+const require_permission_decorator_1 = require("../auth/require-permission.decorator");
 const typeorm_1 = require("@nestjs/typeorm");
 const typeorm_2 = require("typeorm");
 const get_roles_by_permission_dto_1 = require("./dto/casbin/get-roles-by-permission.dto");
@@ -27,8 +29,29 @@ let PolicyBuilderController = class PolicyBuilderController {
         this.service = service;
         this.casbinRuleRepo = casbinRuleRepo;
     }
-    async getPoliciesByRole(role) {
+    async getPoliciesByRole(role, req) {
+        await this.assertCanReadRolePolicy(req, role);
         return this.service.getPoliciesByRole(role);
+    }
+    async assertCanReadRolePolicy(req, role) {
+        const ctx = (0, special_permission_1.requireAuthContext)(req);
+        if (String(role) === String(ctx.roleId))
+            return;
+        if (Number(ctx.roleId) === special_permission_1.SUPER_ADMIN_ROLE_ID)
+            return;
+        const norm = (v) => String(v ?? '').trim().toLowerCase();
+        let allowed = false;
+        try {
+            const mine = await this.service.getPoliciesByRole(String(ctx.roleId), ctx.organizationSchema);
+            allowed = !!mine?.modules?.some((m) => norm(m.name) === 'organization setting' &&
+                m.submodules?.some((s) => norm(s.name) === 'roles & permission' &&
+                    s.actions?.some((a) => ['view', 'edit', 'add'].includes(norm(a.code)) && a.isAllowed === true)));
+        }
+        catch {
+            allowed = false;
+        }
+        if (!allowed)
+            throw new common_1.ForbiddenException('You do not have permission');
     }
     async upsertMultiple(dto) {
         return this.service.upsertMultiplePoliciesNested(dto);
@@ -42,12 +65,14 @@ exports.PolicyBuilderController = PolicyBuilderController;
 __decorate([
     (0, common_1.Get)('role-policies'),
     __param(0, (0, common_1.Query)('roleId')),
+    __param(1, (0, common_1.Req)()),
     __metadata("design:type", Function),
-    __metadata("design:paramtypes", [String]),
+    __metadata("design:paramtypes", [String, Object]),
     __metadata("design:returntype", Promise)
 ], PolicyBuilderController.prototype, "getPoliciesByRole", null);
 __decorate([
     (0, common_1.Post)('upsert-multiple'),
+    (0, require_permission_decorator_1.RequirePermission)('Organization Setting', 'EDIT', 'Roles & Permission'),
     __param(0, (0, common_1.Body)()),
     __metadata("design:type", Function),
     __metadata("design:paramtypes", [update_role_policy_dto_1.UpsertMultiplePoliciesNestedDto]),
@@ -55,6 +80,7 @@ __decorate([
 ], PolicyBuilderController.prototype, "upsertMultiple", null);
 __decorate([
     (0, common_1.Get)('roles-by-permission'),
+    (0, require_permission_decorator_1.RequirePermission)('Organization Setting', 'VIEW', 'Roles & Permission'),
     __param(0, (0, common_1.Query)()),
     __metadata("design:type", Function),
     __metadata("design:paramtypes", [get_roles_by_permission_dto_1.GetRolesByPermissionDto]),

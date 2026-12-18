@@ -16,12 +16,15 @@ exports.LocationsController = void 0;
 const common_1 = require("@nestjs/common");
 const api_key_guard_1 = require("../auth/api-key.guard");
 const jwt_auth_guard_1 = require("../auth/jwt-auth.guard");
+const require_permission_decorator_1 = require("../auth/require-permission.decorator");
 const crypto_utils_1 = require("../common/encryption_decryption/crypto-utils");
 const list_view_dto_1 = require("../common/listviewDTO/list-view.dto");
+const bulk_location_type_dto_1 = require("./dto/bulk-location-type.dto");
 const tendant_and_schema_helper_1 = require("../common/utils/tendant_and_schema.helper");
 const get_grouped_location_dto_1 = require("./dto/get-grouped-location.dto");
 const get_location_dto_1 = require("./dto/get-location.dto");
 const locations_service_1 = require("./locations.service");
+const safe_error_message_1 = require("../common/errors/safe-error-message");
 let LocationsController = class LocationsController {
     constructor(locationsService) {
         this.locationsService = locationsService;
@@ -47,7 +50,7 @@ let LocationsController = class LocationsController {
             console.error('Error creating location:', error);
             return res.status(error.status || 500).json({
                 success: false,
-                message: error.message || 'Failed to create location',
+                message: (0, safe_error_message_1.safeErrorMessage)(error, 'Failed to create location'),
                 errors: error.response?.errors || null,
             });
         }
@@ -69,14 +72,15 @@ let LocationsController = class LocationsController {
             return {
                 success: false,
                 message: 'An error occurred while fetching Locations',
-                error: error.message,
+                error: (0, safe_error_message_1.safeErrorMessage)(error),
             };
         }
     }
     async getLocationById(body, req, res) {
         try {
             const { location_id } = body;
-            const result = await this.locationsService.getLocationById(+location_id);
+            const branchIds = JSON.parse(req.cookies?.branch_access || '[]').map(Number);
+            const result = await this.locationsService.getLocationById(+location_id, branchIds);
             return res.status(200).json({
                 result,
             });
@@ -84,7 +88,7 @@ let LocationsController = class LocationsController {
         catch (error) {
             return res.status(error.status || 500).json({
                 statusCode: error.status || 500,
-                message: error.message || 'Internal server error.',
+                message: (0, safe_error_message_1.safeErrorMessage)(error, 'Internal server error.'),
             });
         }
     }
@@ -96,7 +100,8 @@ let LocationsController = class LocationsController {
             const ids = Array.isArray(body.location_id)
                 ? body.location_id
                 : [body.location_id];
-            const result = await this.locationsService.deleteLocationsById(ids, +userId);
+            const branchIds = JSON.parse(req.cookies?.branch_access || '[]').map(Number);
+            const result = await this.locationsService.deleteLocationsById(ids, +userId, branchIds);
             return res.status(200).json({
                 statusCode: 200,
                 message: result.message,
@@ -107,7 +112,7 @@ let LocationsController = class LocationsController {
         catch (error) {
             return res.status(error.status || 500).json({
                 statusCode: error.status || 500,
-                message: error.message || 'Internal server error.',
+                message: (0, safe_error_message_1.safeErrorMessage)(error, 'Internal server error.'),
             });
         }
     }
@@ -123,15 +128,16 @@ let LocationsController = class LocationsController {
         catch (error) {
             return res.status(error.status || 500).json({
                 statusCode: error.status || 500,
-                message: error.message || 'Internal server error.',
+                message: (0, safe_error_message_1.safeErrorMessage)(error, 'Internal server error.'),
             });
         }
     }
     async dropdownOptionsLocationTypes() {
         return await this.locationsService.optionsLocationTypes();
     }
-    async exportLocationsExcel(res, dto) {
-        const buffer = await this.locationsService.exportLocationsExcel(dto);
+    async exportLocationsExcel(res, dto, req) {
+        const branchIds = JSON.parse(req.cookies?.branch_access || '[]').map(Number);
+        const buffer = await this.locationsService.exportLocationsExcel(dto, branchIds);
         const dateStamp = new Date().toISOString().slice(0, 10).replace(/-/g, '');
         res.set({
             'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
@@ -168,7 +174,7 @@ let LocationsController = class LocationsController {
         }
         catch (error) {
             console.error('Error creating location:', error);
-            throw new common_1.InternalServerErrorException(error.message);
+            throw new common_1.InternalServerErrorException((0, safe_error_message_1.safeErrorMessage)(error));
         }
     }
     async updateLocation(body, req, res) {
@@ -178,7 +184,8 @@ let LocationsController = class LocationsController {
             const decrypted_system_user_id = (0, crypto_utils_1.decrypt)(system_user_id.toString());
             const userId = await this.locationsService.getUserByPublicID(Number(decrypted_system_user_id));
             const { schema } = (0, tendant_and_schema_helper_1.getOrganizationMetadata)(req);
-            const result = await this.locationsService.updateLocation({ ...payload, location_id }, +userId, schema);
+            const branchIds = JSON.parse(req.cookies?.branch_access || '[]').map(Number);
+            const result = await this.locationsService.updateLocation({ ...payload, location_id }, +userId, schema, branchIds);
             return res.status(200).json(result);
         }
         catch (error) {
@@ -189,8 +196,8 @@ let LocationsController = class LocationsController {
                 success: false,
                 message: status === 500
                     ? 'Failed to update location'
-                    : error.message || 'Failed to update location',
-                error: error.message || error,
+                    : (0, safe_error_message_1.safeErrorMessage)(error, 'Failed to update location'),
+                error: (0, safe_error_message_1.safeErrorMessage)(error),
             });
         }
     }
@@ -214,7 +221,8 @@ let LocationsController = class LocationsController {
                 });
             }
             const userId = await this.locationsService.getUserByPublicID(Number(decrypted_system_user_id));
-            const result = await this.locationsService.activateLocations(locationIds, +userId);
+            const branchIds = JSON.parse(req.cookies?.branch_access || '[]').map(Number);
+            const result = await this.locationsService.activateLocations(locationIds, +userId, branchIds);
             return res.status(common_1.HttpStatus.OK).json(result);
         }
         catch (error) {
@@ -222,7 +230,7 @@ let LocationsController = class LocationsController {
             return res.status(common_1.HttpStatus.INTERNAL_SERVER_ERROR).json({
                 status: 'error',
                 message: 'Failed to activate locations',
-                error: error.message || error,
+                error: (0, safe_error_message_1.safeErrorMessage)(error),
             });
         }
     }
@@ -246,7 +254,8 @@ let LocationsController = class LocationsController {
                 });
             }
             const userId = await this.locationsService.getUserByPublicID(Number(decrypted_system_user_id));
-            const result = await this.locationsService.deactivateLocations(locationIds, +userId);
+            const branchIds = JSON.parse(req.cookies?.branch_access || '[]').map(Number);
+            const result = await this.locationsService.deactivateLocations(locationIds, +userId, branchIds);
             return res.status(common_1.HttpStatus.OK).json(result);
         }
         catch (error) {
@@ -254,7 +263,7 @@ let LocationsController = class LocationsController {
             return res.status(common_1.HttpStatus.INTERNAL_SERVER_ERROR).json({
                 status: 'error',
                 message: 'Failed to deactivate locations',
-                error: error.message || error,
+                error: (0, safe_error_message_1.safeErrorMessage)(error),
             });
         }
     }
@@ -302,14 +311,15 @@ let LocationsController = class LocationsController {
             };
         }
     }
-    async getLocations(dto) {
-        return this.locationsService.getLocationsWithType(dto);
+    async getLocations(dto, req) {
+        const branchIds = JSON.parse(req.cookies?.branch_access || '[]').map(Number);
+        return this.locationsService.getLocationsWithType(dto, branchIds);
     }
     async getGroupedLocations(dto, req) {
         const branchIds = JSON.parse(req.cookies?.branch_access || '[]').map(Number);
         return this.locationsService.getGroupedLocations(dto, branchIds);
     }
-    async getLocationOptions(types, branchId) {
+    async getLocationOptions(types, req, branchId) {
         let parsedTypes = [];
         if (Array.isArray(types)) {
             parsedTypes = types;
@@ -317,10 +327,12 @@ let LocationsController = class LocationsController {
         else if (typeof types === 'string') {
             parsedTypes = types.split(',');
         }
-        return this.locationsService.getLocationOptions(parsedTypes, branchId);
+        const branchIds = JSON.parse(req.cookies?.branch_access || '[]').map(Number);
+        return this.locationsService.getLocationOptions(parsedTypes, branchId, branchIds);
     }
-    async getLocationsByParent(parent_location_id, location_type_code) {
-        return await this.locationsService.getLocationsByParent(Number(parent_location_id), location_type_code);
+    async getLocationsByParent(parent_location_id, req, location_type_code) {
+        const branchIds = JSON.parse(req.cookies?.branch_access || '[]').map(Number);
+        return await this.locationsService.getLocationsByParent(Number(parent_location_id), location_type_code, branchIds);
     }
     async toggleFavoriteLocation(body, req, res) {
         try {
@@ -328,13 +340,14 @@ let LocationsController = class LocationsController {
             const system_user_id = req.cookies.system_user_id;
             const decrypted_system_user_id = (0, crypto_utils_1.decrypt)(system_user_id.toString());
             const userId = await this.locationsService.getUserByPublicID(Number(decrypted_system_user_id));
-            const result = await this.locationsService.toggleFavoriteLocation(+location_mapping_id, +userId);
+            const branchIds = JSON.parse(req.cookies?.branch_access || '[]').map(Number);
+            const result = await this.locationsService.toggleFavoriteLocation(+location_mapping_id, +userId, branchIds);
             return res.status(200).json(result);
         }
         catch (error) {
             return res.status(error.status || 500).json({
                 statusCode: error.status || 500,
-                message: error.message || 'Internal server error.',
+                message: (0, safe_error_message_1.safeErrorMessage)(error, 'Internal server error.'),
             });
         }
     }
@@ -343,15 +356,43 @@ let LocationsController = class LocationsController {
             const { schema, register_login_user_id } = (0, tendant_and_schema_helper_1.getOrganizationMetadata)(req);
             dto.schema = schema;
             dto.login_user_id = register_login_user_id;
-            return await this.locationsService.getAllLocationTypes(dto);
+            const branchIds = JSON.parse(req.cookies?.branch_access || '[]').map(Number);
+            return await this.locationsService.getAllLocationTypes(dto, branchIds);
         }
         catch (error) {
             console.error('Error in getAllLocationTypes:', error);
             return {
                 success: false,
                 message: 'An error occurred while fetching location types',
-                error: error.message,
+                error: (0, safe_error_message_1.safeErrorMessage)(error),
             };
+        }
+    }
+    async activateLocationTypes(body, req, res) {
+        return this.setLocationTypesActive(body, req, res, true);
+    }
+    async deactivateLocationTypes(body, req, res) {
+        return this.setLocationTypesActive(body, req, res, false);
+    }
+    async setLocationTypesActive(body, req, res, active) {
+        try {
+            const system_user_id = req.cookies.system_user_id;
+            const decrypted_system_user_id = (0, crypto_utils_1.decrypt)(system_user_id.toString());
+            const userId = await this.locationsService.getUserByPublicID(Number(decrypted_system_user_id));
+            const ids = Array.isArray(body?.type_ids)
+                ? body.type_ids
+                : body?.type_id != null
+                    ? [body.type_id]
+                    : [];
+            const result = await this.locationsService.setLocationTypesActive(ids, +userId, active);
+            return res.status(result.status || 200).json(result);
+        }
+        catch (error) {
+            console.error('Error changing location type status:', error);
+            return res.status(error.status || 500).json({
+                success: false,
+                message: (0, safe_error_message_1.safeErrorMessage)(error, 'Failed to change location type status'),
+            });
         }
     }
     async createLocationType(body, req, res) {
@@ -366,7 +407,7 @@ let LocationsController = class LocationsController {
             console.error('Error creating location type:', error);
             return res.status(error.status || 500).json({
                 success: false,
-                message: error.message || 'Failed to create location type',
+                message: (0, safe_error_message_1.safeErrorMessage)(error, 'Failed to create location type'),
             });
         }
     }
@@ -382,7 +423,23 @@ let LocationsController = class LocationsController {
             console.error('Error updating location type:', error);
             return res.status(error.status || 500).json({
                 success: false,
-                message: error.message || 'Failed to update location type',
+                message: (0, safe_error_message_1.safeErrorMessage)(error, 'Failed to update location type'),
+            });
+        }
+    }
+    async bulkDeleteLocationTypes(body, req, res) {
+        try {
+            const system_user_id = req.cookies.system_user_id;
+            const decrypted_system_user_id = (0, crypto_utils_1.decrypt)(system_user_id.toString());
+            const userId = await this.locationsService.getUserByPublicID(Number(decrypted_system_user_id));
+            const result = await this.locationsService.deleteLocationTypes(body?.type_ids ?? [], +userId);
+            return res.status(result.status || 200).json(result);
+        }
+        catch (error) {
+            console.error('Error bulk deleting location types:', error);
+            return res.status(error.status || 500).json({
+                success: false,
+                message: (0, safe_error_message_1.safeErrorMessage)(error, 'Failed to delete location types'),
             });
         }
     }
@@ -398,7 +455,7 @@ let LocationsController = class LocationsController {
             console.error('Error deleting location type:', error);
             return res.status(error.status || 500).json({
                 success: false,
-                message: error.message || 'Failed to delete location type',
+                message: (0, safe_error_message_1.safeErrorMessage)(error, 'Failed to delete location type'),
             });
         }
     }
@@ -411,7 +468,7 @@ let LocationsController = class LocationsController {
             const status = typeof error?.getStatus === 'function' ? error.getStatus() : 500;
             return res.status(status).json({
                 success: false,
-                message: error.message || 'Failed to fetch location type',
+                message: (0, safe_error_message_1.safeErrorMessage)(error, 'Failed to fetch location type'),
             });
         }
     }
@@ -429,7 +486,7 @@ let LocationsController = class LocationsController {
             const status = typeof error?.getStatus === 'function' ? error.getStatus() : 500;
             return res.status(status).json({
                 success: false,
-                message: error.message || 'Failed to reorder location types',
+                message: (0, safe_error_message_1.safeErrorMessage)(error, 'Failed to reorder location types'),
             });
         }
     }
@@ -445,7 +502,7 @@ let LocationsController = class LocationsController {
             console.error('Error validating location hierarchy:', error);
             return res.status(500).json({
                 success: false,
-                message: error.message || 'Failed to validate location hierarchy',
+                message: (0, safe_error_message_1.safeErrorMessage)(error, 'Failed to validate location hierarchy'),
             });
         }
     }
@@ -464,7 +521,7 @@ let LocationsController = class LocationsController {
         catch (error) {
             return res.status(error.status || 500).json({
                 statusCode: error.status || 500,
-                message: error.message || 'Internal server error.',
+                message: (0, safe_error_message_1.safeErrorMessage)(error, 'Internal server error.'),
             });
         }
     }
@@ -472,6 +529,7 @@ let LocationsController = class LocationsController {
 exports.LocationsController = LocationsController;
 __decorate([
     (0, common_1.Post)('create-new-location'),
+    (0, require_permission_decorator_1.RequirePermission)('Organization Setting', 'ADD', 'Location'),
     (0, common_1.UseGuards)(api_key_guard_1.ApiKeyGuard, jwt_auth_guard_1.JwtAuthGuard),
     __param(0, (0, common_1.Body)()),
     __param(1, (0, common_1.Req)()),
@@ -501,6 +559,7 @@ __decorate([
 ], LocationsController.prototype, "getLocationById", null);
 __decorate([
     (0, common_1.Post)('delete-locations-by-id'),
+    (0, require_permission_decorator_1.RequirePermission)('Organization Setting', 'DELETE', 'Location'),
     (0, common_1.UseGuards)(api_key_guard_1.ApiKeyGuard, jwt_auth_guard_1.JwtAuthGuard),
     __param(0, (0, common_1.Body)()),
     __param(1, (0, common_1.Req)()),
@@ -531,8 +590,9 @@ __decorate([
     (0, common_1.UseGuards)(api_key_guard_1.ApiKeyGuard, jwt_auth_guard_1.JwtAuthGuard),
     __param(0, (0, common_1.Res)()),
     __param(1, (0, common_1.Body)()),
+    __param(2, (0, common_1.Req)()),
     __metadata("design:type", Function),
-    __metadata("design:paramtypes", [Object, list_view_dto_1.ListViewDto]),
+    __metadata("design:paramtypes", [Object, list_view_dto_1.ListViewDto, Object]),
     __metadata("design:returntype", Promise)
 ], LocationsController.prototype, "exportLocationsExcel", null);
 __decorate([
@@ -545,6 +605,7 @@ __decorate([
 ], LocationsController.prototype, "getLocationTemplateHeaders", null);
 __decorate([
     (0, common_1.Post)('create-bulk-location'),
+    (0, require_permission_decorator_1.RequirePermission)('Organization Setting', 'IMPORT', 'Location'),
     (0, common_1.UseGuards)(api_key_guard_1.ApiKeyGuard, jwt_auth_guard_1.JwtAuthGuard),
     __param(0, (0, common_1.Body)()),
     __param(1, (0, common_1.Req)()),
@@ -554,6 +615,7 @@ __decorate([
 ], LocationsController.prototype, "addNewLocation", null);
 __decorate([
     (0, common_1.Post)('update-location'),
+    (0, require_permission_decorator_1.RequirePermission)('Organization Setting', 'EDIT', 'Location'),
     (0, common_1.UseGuards)(api_key_guard_1.ApiKeyGuard, jwt_auth_guard_1.JwtAuthGuard),
     __param(0, (0, common_1.Body)()),
     __param(1, (0, common_1.Req)()),
@@ -564,6 +626,7 @@ __decorate([
 ], LocationsController.prototype, "updateLocation", null);
 __decorate([
     (0, common_1.Post)('activate-locations'),
+    (0, require_permission_decorator_1.RequirePermission)('Organization Setting', 'TOGGLE', 'Location'),
     (0, common_1.UseGuards)(api_key_guard_1.ApiKeyGuard, jwt_auth_guard_1.JwtAuthGuard),
     __param(0, (0, common_1.Body)()),
     __param(1, (0, common_1.Res)()),
@@ -574,6 +637,7 @@ __decorate([
 ], LocationsController.prototype, "activateLocations", null);
 __decorate([
     (0, common_1.Post)('deactivate-locations'),
+    (0, require_permission_decorator_1.RequirePermission)('Organization Setting', 'TOGGLE', 'Location'),
     (0, common_1.UseGuards)(api_key_guard_1.ApiKeyGuard, jwt_auth_guard_1.JwtAuthGuard),
     __param(0, (0, common_1.Body)()),
     __param(1, (0, common_1.Res)()),
@@ -594,6 +658,7 @@ __decorate([
 ], LocationsController.prototype, "generateLocationTemplate", null);
 __decorate([
     (0, common_1.Post)('create-bulk-locations'),
+    (0, require_permission_decorator_1.RequirePermission)('Organization Setting', 'IMPORT', 'Location'),
     (0, common_1.UseGuards)(api_key_guard_1.ApiKeyGuard, jwt_auth_guard_1.JwtAuthGuard),
     __param(0, (0, common_1.Body)()),
     __param(1, (0, common_1.Req)()),
@@ -603,9 +668,11 @@ __decorate([
 ], LocationsController.prototype, "createBulkLocations", null);
 __decorate([
     (0, common_1.Post)('get-locations-by-type'),
+    (0, common_1.UseGuards)(api_key_guard_1.ApiKeyGuard, jwt_auth_guard_1.JwtAuthGuard),
     __param(0, (0, common_1.Body)()),
+    __param(1, (0, common_1.Req)()),
     __metadata("design:type", Function),
-    __metadata("design:paramtypes", [get_location_dto_1.GetLocationsDropdownDto]),
+    __metadata("design:paramtypes", [get_location_dto_1.GetLocationsDropdownDto, Object]),
     __metadata("design:returntype", Promise)
 ], LocationsController.prototype, "getLocations", null);
 __decorate([
@@ -621,17 +688,20 @@ __decorate([
     (0, common_1.Get)('get-location-options'),
     (0, common_1.UseGuards)(api_key_guard_1.ApiKeyGuard, jwt_auth_guard_1.JwtAuthGuard),
     __param(0, (0, common_1.Query)('types')),
-    __param(1, (0, common_1.Query)('branchId')),
+    __param(1, (0, common_1.Req)()),
+    __param(2, (0, common_1.Query)('branchId')),
     __metadata("design:type", Function),
-    __metadata("design:paramtypes", [Object, Number]),
+    __metadata("design:paramtypes", [Object, Object, Number]),
     __metadata("design:returntype", Promise)
 ], LocationsController.prototype, "getLocationOptions", null);
 __decorate([
     (0, common_1.Get)('get-locations-by-parent'),
+    (0, common_1.UseGuards)(api_key_guard_1.ApiKeyGuard, jwt_auth_guard_1.JwtAuthGuard),
     __param(0, (0, common_1.Query)('parent_location_id')),
-    __param(1, (0, common_1.Query)('location_type_code')),
+    __param(1, (0, common_1.Req)()),
+    __param(2, (0, common_1.Query)('location_type_code')),
     __metadata("design:type", Function),
-    __metadata("design:paramtypes", [Number, String]),
+    __metadata("design:paramtypes", [Number, Object, String]),
     __metadata("design:returntype", Promise)
 ], LocationsController.prototype, "getLocationsByParent", null);
 __decorate([
@@ -654,7 +724,30 @@ __decorate([
     __metadata("design:returntype", Promise)
 ], LocationsController.prototype, "getAllLocationTypes", null);
 __decorate([
+    (0, common_1.Post)('activate-location-types'),
+    (0, require_permission_decorator_1.RequirePermission)('Organization Setting', 'TOGGLE', 'Location Type Setting'),
+    (0, common_1.UseGuards)(api_key_guard_1.ApiKeyGuard, jwt_auth_guard_1.JwtAuthGuard),
+    __param(0, (0, common_1.Body)()),
+    __param(1, (0, common_1.Req)()),
+    __param(2, (0, common_1.Res)()),
+    __metadata("design:type", Function),
+    __metadata("design:paramtypes", [Object, Object, Object]),
+    __metadata("design:returntype", Promise)
+], LocationsController.prototype, "activateLocationTypes", null);
+__decorate([
+    (0, common_1.Post)('deactivate-location-types'),
+    (0, require_permission_decorator_1.RequirePermission)('Organization Setting', 'TOGGLE', 'Location Type Setting'),
+    (0, common_1.UseGuards)(api_key_guard_1.ApiKeyGuard, jwt_auth_guard_1.JwtAuthGuard),
+    __param(0, (0, common_1.Body)()),
+    __param(1, (0, common_1.Req)()),
+    __param(2, (0, common_1.Res)()),
+    __metadata("design:type", Function),
+    __metadata("design:paramtypes", [Object, Object, Object]),
+    __metadata("design:returntype", Promise)
+], LocationsController.prototype, "deactivateLocationTypes", null);
+__decorate([
     (0, common_1.Post)('create-location-type'),
+    (0, require_permission_decorator_1.RequirePermission)('Organization Setting', 'ADD', 'Location Type Setting'),
     (0, common_1.UseGuards)(api_key_guard_1.ApiKeyGuard, jwt_auth_guard_1.JwtAuthGuard),
     __param(0, (0, common_1.Body)()),
     __param(1, (0, common_1.Req)()),
@@ -665,6 +758,7 @@ __decorate([
 ], LocationsController.prototype, "createLocationType", null);
 __decorate([
     (0, common_1.Post)('update-location-type'),
+    (0, require_permission_decorator_1.RequirePermission)('Organization Setting', 'EDIT', 'Location Type Setting'),
     (0, common_1.UseGuards)(api_key_guard_1.ApiKeyGuard, jwt_auth_guard_1.JwtAuthGuard),
     __param(0, (0, common_1.Body)()),
     __param(1, (0, common_1.Req)()),
@@ -674,7 +768,19 @@ __decorate([
     __metadata("design:returntype", Promise)
 ], LocationsController.prototype, "updateLocationType", null);
 __decorate([
+    (0, common_1.Post)('bulk-delete-location-types'),
+    (0, require_permission_decorator_1.RequirePermission)('Organization Setting', 'DELETE', 'Location Type Setting'),
+    (0, common_1.UseGuards)(api_key_guard_1.ApiKeyGuard, jwt_auth_guard_1.JwtAuthGuard),
+    __param(0, (0, common_1.Body)()),
+    __param(1, (0, common_1.Req)()),
+    __param(2, (0, common_1.Res)()),
+    __metadata("design:type", Function),
+    __metadata("design:paramtypes", [bulk_location_type_dto_1.BulkLocationTypeIdsDto, Object, Object]),
+    __metadata("design:returntype", Promise)
+], LocationsController.prototype, "bulkDeleteLocationTypes", null);
+__decorate([
     (0, common_1.Post)('delete-location-type'),
+    (0, require_permission_decorator_1.RequirePermission)('Organization Setting', 'DELETE', 'Location Type Setting'),
     (0, common_1.UseGuards)(api_key_guard_1.ApiKeyGuard, jwt_auth_guard_1.JwtAuthGuard),
     __param(0, (0, common_1.Body)()),
     __param(1, (0, common_1.Req)()),
@@ -694,6 +800,7 @@ __decorate([
 ], LocationsController.prototype, "getLocationTypeById", null);
 __decorate([
     (0, common_1.Post)('reorder-location-types'),
+    (0, require_permission_decorator_1.RequirePermission)('Organization Setting', 'EDIT', 'Location Type Setting'),
     (0, common_1.UseGuards)(api_key_guard_1.ApiKeyGuard, jwt_auth_guard_1.JwtAuthGuard),
     __param(0, (0, common_1.Body)()),
     __param(1, (0, common_1.Req)()),

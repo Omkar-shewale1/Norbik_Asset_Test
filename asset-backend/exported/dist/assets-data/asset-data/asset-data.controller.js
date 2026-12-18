@@ -14,12 +14,14 @@ var __param = (this && this.__param) || function (paramIndex, decorator) {
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.AssetDataController = void 0;
 const common_1 = require("@nestjs/common");
+const require_permission_decorator_1 = require("../../auth/require-permission.decorator");
 const crypto_utils_1 = require("../../common/encryption_decryption/crypto-utils");
 const api_key_guard_1 = require("../../auth/api-key.guard");
 const jwt_auth_guard_1 = require("../../auth/jwt-auth.guard");
 const asset_data_service_1 = require("./asset-data.service");
 const create_asset_datum_dto_1 = require("./dto/create-asset-datum.dto");
 const update_asset_datum_dto_1 = require("./dto/update-asset-datum.dto");
+const safe_error_message_1 = require("../../common/errors/safe-error-message");
 let AssetDataController = class AssetDataController {
     constructor(assetDataService) {
         this.assetDataService = assetDataService;
@@ -37,7 +39,30 @@ let AssetDataController = class AssetDataController {
         const decrypted_system_user_id = (0, crypto_utils_1.decrypt)(system_user_id.toString());
         const userId = await this.assetDataService.getUserByPublicID(Number(decrypted_system_user_id));
         createAssetDatumDto.asset_added_by = userId;
-        return await this.assetDataService.addAsset(createAssetDatumDto, orgId, userId);
+        const { asset_title, asset_item_id } = createAssetDatumDto;
+        const title = typeof asset_title === 'string' ? asset_title.trim() : '';
+        if (!title) {
+            throw new common_1.BadRequestException('Asset title is required');
+        }
+        const itemId = Number(asset_item_id);
+        if (!Number.isInteger(itemId) || itemId <= 0) {
+            throw new common_1.BadRequestException('A valid asset item is required');
+        }
+        createAssetDatumDto.asset_title = title;
+        const duplicate = await this.assetDataService.findDuplicateAsset(itemId, title);
+        if (duplicate) {
+            return {
+                status: 'duplicate',
+                message: 'Asset already exists.',
+                data: duplicate,
+            };
+        }
+        const result = await this.assetDataService.addAsset(createAssetDatumDto, orgId, userId);
+        if (result.status === 'error') {
+            const { httpStatus, ...body } = result;
+            throw new common_1.HttpException(body, httpStatus);
+        }
+        return result;
     }
     async filterAssets(body, req) {
         const branchIds = JSON.parse(req.cookies?.branch_access || '[]').map(Number);
@@ -64,7 +89,7 @@ let AssetDataController = class AssetDataController {
             console.error('Error in getDropdown:', error);
             return res.status(error.status || 500).json({
                 statusCode: error.status || 500,
-                message: error.message || 'Internal server error.',
+                message: (0, safe_error_message_1.safeErrorMessage)(error, 'Internal server error.'),
             });
         }
     }
@@ -77,7 +102,7 @@ let AssetDataController = class AssetDataController {
             console.error('Error in getSubCategoriesByCategory:', error);
             return res.status(error.status || 500).json({
                 statusCode: error.status || 500,
-                message: error.message || 'Internal server error.',
+                message: (0, safe_error_message_1.safeErrorMessage)(error, 'Internal server error.'),
             });
         }
     }
@@ -123,7 +148,7 @@ let AssetDataController = class AssetDataController {
             return { success: true, pdf: results };
         }
         catch (error) {
-            return { success: false, message: error.message };
+            return { success: false, message: (0, safe_error_message_1.safeErrorMessage)(error) };
         }
     }
     async generateQRcodes(dto, req) {
@@ -141,7 +166,7 @@ let AssetDataController = class AssetDataController {
             return { success: true, pdf: results };
         }
         catch (error) {
-            return { success: false, message: error.message };
+            return { success: false, message: (0, safe_error_message_1.safeErrorMessage)(error) };
         }
     }
     async printPdf(body, res) {
@@ -164,7 +189,7 @@ let AssetDataController = class AssetDataController {
         catch (error) {
             return res.status(500).json({
                 message: 'Server error during bulk asset creation',
-                error: error.message,
+                error: (0, safe_error_message_1.safeErrorMessage)(error),
             });
         }
     }
@@ -228,6 +253,7 @@ let AssetDataController = class AssetDataController {
 exports.AssetDataController = AssetDataController;
 __decorate([
     (0, common_1.Post)('insertAsset'),
+    (0, require_permission_decorator_1.RequirePermission)('All Asset', 'ADD', 'All Asset'),
     (0, common_1.UseGuards)(api_key_guard_1.ApiKeyGuard, jwt_auth_guard_1.JwtAuthGuard),
     __param(0, (0, common_1.Body)()),
     __param(1, (0, common_1.Req)()),
@@ -373,6 +399,7 @@ __decorate([
 ], AssetDataController.prototype, "findBillingDetails", null);
 __decorate([
     (0, common_1.Post)('updateAssetFields'),
+    (0, require_permission_decorator_1.RequirePermission)('Single Asset View', 'EDIT', 'Specification'),
     (0, common_1.UseGuards)(api_key_guard_1.ApiKeyGuard, jwt_auth_guard_1.JwtAuthGuard),
     __param(0, (0, common_1.Body)()),
     __metadata("design:type", Function),

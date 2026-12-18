@@ -46,16 +46,19 @@ var __param = (this && this.__param) || function (paramIndex, decorator) {
 };
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.AssetWorkingStatusService = void 0;
+const asset_stock_serials_entity_1 = require("../stocks/entities/asset_stock_serials.entity");
 const common_1 = require("@nestjs/common");
 const asset_working_status_entity_1 = require("./entities/asset-working-status.entity");
 const typeorm_1 = require("typeorm");
 const typeorm_2 = require("@nestjs/typeorm");
 const XlsxPopulate = __importStar(require("xlsx-populate"));
+const excel_export_formatting_1 = require("../../common/excel/excel-export-formatting");
 const organizational_user_entity_1 = require("../../organizational-profile/entity/organizational-user.entity");
 const redis_service_1 = require("../../common/redis/redis.service");
 const keyset_pagination_1 = require("../../common/pagination/keyset-pagination");
 const dropdown_cache_service_1 = require("../../common/redis/dropdown-cache.service");
 const dropdown_entities_1 = require("../../common/redis/dropdown-entities");
+const safe_error_message_1 = require("../../common/errors/safe-error-message");
 let AssetWorkingStatusService = class AssetWorkingStatusService {
     constructor(dataSource, assetWorkingStatusRepository, redisService, dropdownCache) {
         this.dataSource = dataSource;
@@ -213,8 +216,8 @@ let AssetWorkingStatusService = class AssetWorkingStatusService {
                     `CASE ws.status_category
             WHEN 4 THEN 1 -- Asset
             WHEN 1 THEN 2 -- Maintenance
-            WHEN 5 THEN 3 -- Subscription
-            WHEN 2 THEN 4 -- Scrap
+            WHEN 2 THEN 3 -- Scrap
+            WHEN 5 THEN 4 -- Subscription
             WHEN 3 THEN 5 -- Transfer
             ELSE 6
           END AS status_category_sort_order`,
@@ -403,8 +406,8 @@ let AssetWorkingStatusService = class AssetWorkingStatusService {
                 status_category_sort_order: `CASE ws.status_category
         WHEN 4 THEN 1
         WHEN 1 THEN 2
-        WHEN 5 THEN 3
-        WHEN 2 THEN 4
+        WHEN 2 THEN 3
+        WHEN 5 THEN 4
         WHEN 3 THEN 5
         ELSE 6
       END`,
@@ -412,8 +415,8 @@ let AssetWorkingStatusService = class AssetWorkingStatusService {
                 is_active: 'ws.is_active',
                 is_default: 'ws.is_default',
                 created_at: 'ws.created_at',
-                created_user: 'created_user',
-                usagecount: 'usagecount',
+                created_user: `COALESCE(CONCAT(u.first_name, ' ', u.last_name), 'System')`,
+                usagecount: 'COUNT(serial.asset_stocks_unique_id)',
             };
             const idColumn = 'working_status_type_id';
             const idDbColumn = 'ws.working_status_type_id';
@@ -441,6 +444,7 @@ let AssetWorkingStatusService = class AssetWorkingStatusService {
                 plan = (0, keyset_pagination_1.buildKeyset)({
                     qb, columnMap: sortableMap, sort: keysetSort, defaultSort,
                     idColumn, idDbColumn, cursor: cursorToken, direction,
+                    predicate: 'having',
                 });
             }
             const rawRows = usingOffset
@@ -460,6 +464,7 @@ let AssetWorkingStatusService = class AssetWorkingStatusService {
                 is_default: r.is_default,
                 created_at: r.created_at,
                 usagecount: Number(r.usagecount || 0),
+                canDelete: Number(r.usagecount || 0) === 0,
                 created_user: r.created_user,
             });
             let data;
@@ -545,7 +550,7 @@ let AssetWorkingStatusService = class AssetWorkingStatusService {
             }
             catch (error) {
                 console.error('getWorkingStatusesDropdown error:', error);
-                throw new common_1.BadRequestException(error.message);
+                throw new common_1.BadRequestException((0, safe_error_message_1.safeErrorMessage)(error));
             }
         });
     }
@@ -578,7 +583,7 @@ let AssetWorkingStatusService = class AssetWorkingStatusService {
             return {
                 status: 500,
                 message: 'An error occurred while fetching the working status',
-                error: error.message,
+                error: (0, safe_error_message_1.safeErrorMessage)(error),
             };
         }
     }
@@ -663,14 +668,37 @@ let AssetWorkingStatusService = class AssetWorkingStatusService {
         const rows = await qb.getMany();
         return rows.map((r) => r.working_status_type_id);
     }
+    async getWorkingStatusIdsInUseUnscoped(statusIds) {
+        const ids = (statusIds || []).map((id) => Number(id)).filter((id) => Number.isFinite(id));
+        if (ids.length === 0)
+            return new Set();
+        const rows = await this.assetWorkingStatusRepository.manager
+            .createQueryBuilder()
+            .select('serial.working_status_type_id', 'id')
+            .from(asset_stock_serials_entity_1.AssetStockSerials, 'serial')
+            .where('serial.working_status_type_id IN (:...ids)', { ids })
+            .andWhere('serial.is_deleted = 0')
+            .groupBy('serial.working_status_type_id')
+            .getRawMany();
+        return new Set(rows.map((r) => Number(r.id)));
+    }
     async deleteWorkingStatusData(dto) {
         const ids = await this.resolveBulkSelectionIds(dto);
         if (!ids || ids.length === 0) {
             throw new common_1.HttpException({ status: 400, message: 'No working_status_type_id provided' }, common_1.HttpStatus.BAD_REQUEST);
         }
-        const statuses = await this.assetWorkingStatusRepository.find({
+        const foundStatuses = await this.assetWorkingStatusRepository.find({
             where: { working_status_type_id: (0, typeorm_1.In)(ids) },
         });
+        const inUseIds = await this.getWorkingStatusIdsInUseUnscoped(ids);
+        const statuses = foundStatuses.filter((s) => !inUseIds.has(Number(s.working_status_type_id)));
+        const skippedInUse = foundStatuses.length - statuses.length;
+        if (!statuses.length && skippedInUse > 0) {
+            throw new common_1.HttpException({
+                status: common_1.HttpStatus.BAD_REQUEST,
+                message: 'Working condition is in use and cannot be deleted (it may be used in other branches).',
+            }, common_1.HttpStatus.BAD_REQUEST);
+        }
         if (!statuses.length) {
             throw new common_1.HttpException({ status: 404, message: 'No valid working statuses found' }, common_1.HttpStatus.NOT_FOUND);
         }
@@ -688,7 +716,7 @@ let AssetWorkingStatusService = class AssetWorkingStatusService {
         }
         await this.assetWorkingStatusRepository.save(statuses);
         await this.dropdownCache.invalidate(dropdown_entities_1.DROPDOWN.WORKING_STATUS);
-        return `${statuses.length} working conditions deleted successfully`;
+        return `${statuses.length} working conditions deleted successfully${skippedInUse > 0 ? `. ${skippedInUse} skipped: in use and cannot be deleted.` : ''}`;
     }
     async disableWorkingStatusData(dto) {
         const ids = await this.resolveBulkSelectionIds(dto);
@@ -772,7 +800,7 @@ let AssetWorkingStatusService = class AssetWorkingStatusService {
             }
             catch (error) {
                 console.error('getMaintenanceWorkingStatusesDropdown error:', error);
-                throw new common_1.BadRequestException(error.message);
+                throw new common_1.BadRequestException((0, safe_error_message_1.safeErrorMessage)(error));
             }
         });
     }
@@ -800,7 +828,7 @@ let AssetWorkingStatusService = class AssetWorkingStatusService {
             }
             catch (error) {
                 console.error('getMaintenanceWorkingStatusesDropdown error:', error);
-                throw new common_1.BadRequestException(error.message);
+                throw new common_1.BadRequestException((0, safe_error_message_1.safeErrorMessage)(error));
             }
         });
     }
@@ -828,7 +856,7 @@ let AssetWorkingStatusService = class AssetWorkingStatusService {
             }
             catch (error) {
                 console.error('fetchScrapWorkingStatusDropdown error:', error);
-                throw new common_1.BadRequestException(error.message);
+                throw new common_1.BadRequestException((0, safe_error_message_1.safeErrorMessage)(error));
             }
         });
     }
@@ -929,10 +957,32 @@ let AssetWorkingStatusService = class AssetWorkingStatusService {
                     }
                 }
             }
-            if (sortArray.length > 0) {
-                sortArray.forEach((s) => {
-                    qb.addOrderBy(`ws.${s.column}`, s.order?.toUpperCase() === 'DESC' ? 'DESC' : 'ASC');
+            const exportSortMap = {
+                working_status_type_id: 'ws.working_status_type_id',
+                working_status_type_name: 'ws.working_status_type_name',
+                working_status_color: 'ws.working_status_color',
+                working_status_description: 'ws.working_status_description',
+                status_category: `CASE ws.status_category
+        WHEN 4 THEN 1
+        WHEN 1 THEN 2
+        WHEN 2 THEN 3
+        WHEN 5 THEN 4
+        WHEN 3 THEN 5
+        ELSE 6
+      END`,
+                status_for_category: 'ws.status_for_category',
+                is_active: 'ws.is_active',
+                is_default: 'ws.is_default',
+                created_at: 'ws.created_at',
+                created_user: 'created_user',
+                usagecount: 'usagecount',
+            };
+            const exportSorts = sortArray.filter((s) => s?.column && exportSortMap[s.column]);
+            if (exportSorts.length > 0) {
+                exportSorts.forEach((s) => {
+                    qb.addOrderBy(exportSortMap[s.column], (0, keyset_pagination_1.statusSortOrder)(exportSortMap[s.column], s.order?.toUpperCase() === 'DESC' ? 'DESC' : 'ASC'), s.order?.toUpperCase() === 'DESC' ? 'NULLS LAST' : 'NULLS FIRST');
                 });
+                qb.addOrderBy('ws.working_status_type_id', exportSorts[0].order?.toUpperCase() === 'DESC' ? 'DESC' : 'ASC');
             }
             else {
                 qb.addOrderBy('ws.working_status_type_id', 'DESC');
@@ -941,11 +991,21 @@ let AssetWorkingStatusService = class AssetWorkingStatusService {
             const workbook = await XlsxPopulate.fromBlankAsync();
             const sheet = workbook.sheet(0);
             sheet.name('Working Conditions');
+            const categoryNames = {
+                '1': 'Maintenance',
+                '2': 'Scrap',
+                '3': 'Transfer',
+                '4': 'Asset',
+                '5': 'Subscription',
+            };
             const headers = [
                 'Sr. No.',
                 'Condition Name',
+                'Category Name',
                 'Description',
+                'Color',
                 'Usage Count',
+                'Type',
                 'Status',
             ];
             headers.forEach((header, index) => {
@@ -954,14 +1014,18 @@ let AssetWorkingStatusService = class AssetWorkingStatusService {
             rawData.forEach((item, index) => {
                 const row = index + 2;
                 sheet.cell(row, 1).value(index + 1);
-                sheet.cell(row, 2).value(item.working_status_type_name ?? '--');
-                sheet.cell(row, 3).value(item.working_status_description ?? '--');
-                sheet.cell(row, 4).value(Number(item.usagecount || 0));
-                sheet.cell(row, 5).value(Number(item.is_active) === 1 ? 'Active' : 'Inactive');
+                sheet.cell(row, 2).value(item.working_status_type_name ?? '-');
+                sheet.cell(row, 3).value(categoryNames[String(item.status_category)] ?? '-');
+                sheet.cell(row, 4).value(item.working_status_description ?? '-');
+                sheet.cell(row, 5).value(item.working_status_color ?? '-');
+                sheet.cell(row, 6).value(Number(item.usagecount || 0));
+                sheet.cell(row, 7).value(item.is_default ? 'Default' : 'Custom');
+                sheet.cell(row, 8).value(Number(item.is_active) === 1 ? 'Active' : 'Inactive');
             });
             headers.forEach((header, i) => {
                 sheet.column(i + 1).width(Math.max(header.length + 10, 15));
             });
+            (0, excel_export_formatting_1.formatExcelTable)(sheet);
             return await workbook.outputAsync();
         }
         catch (error) {

@@ -3,5 +3,13 @@
     "x-nextjs-stale-time": "300",
     "x-nextjs-prerender": "1",
     "x-next-cache-tags": "_N_T_/layout,_N_T_/(modules)/layout,_N_T_/(modules)/reports/layout,_N_T_/(modules)/reports/maintenance-report/layout,_N_T_/(modules)/reports/maintenance-report/page,_N_T_/reports/maintenance-report"
+  },
+  "routeCache": {
+    "key": "/route-cache/APP_PAGE/7172e6b1934738fc9e36a79c411dd15d11bfca412638657a8b9e715d4a1fb615/$/reports/maintenance-report",
+    "owner": {
+      "kind": "APP_PAGE",
+      "sourceRoute": "/(modules)/reports/maintenance-report/page"
+    },
+    "isFallback": false
   }
 }

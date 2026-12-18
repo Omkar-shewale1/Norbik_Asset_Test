@@ -47,7 +47,7 @@ export declare class AssetsStatusService {
     } | {
         status: number;
         message: string;
-        error: any;
+        error: string;
         data?: undefined;
     }>;
     updateStatusData(updateAssetStatusDto: UpdateAssetsStatusDto): Promise<{
@@ -58,6 +58,7 @@ export declare class AssetsStatusService {
         };
     }>;
     resolveBulkSelectionIds(dto: any): Promise<number[]>;
+    private getStatusIdsInUseUnscoped;
     deleteStatusData(deleteAssetStatusDto: any): Promise<string>;
     disableStatusData(dto: DeleteAssetsStatusDto): Promise<string>;
     enableStatusData(dto: DeleteAssetsStatusDto): Promise<string>;

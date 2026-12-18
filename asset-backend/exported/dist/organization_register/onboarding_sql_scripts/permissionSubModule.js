@@ -74,7 +74,6 @@ let SubModuleScript = class SubModuleScript {
     (25,'Items','ITEMS','Item settings',6),
     (26,'Custom Field','CUSTOM_FIELD','Custom field settings',6),
     (85,'Relationship Governance','RELATIONSHIP_GOVERNANCE','Item settings',6),
-    (86,'Tree Structure','TREE_STRUCTURE','Item tree structure view',6),
 
     -- module 7 (Asset Setup)
     (27,'Asset Status','ASSET_STATUS','Asset status setup',7),
@@ -95,8 +94,6 @@ let SubModuleScript = class SubModuleScript {
     -- module 11 (Help)
     (35,'Getting Started','HELP_GETTING_STARTED','Getting started',11),
     (36,'Resources','HELP_RESOURCES','Help resources',11),
-    (37,'Recent Updates','HELP_RECENT_UPDATES','Recent updates',11),
-    (38,'Feedback','HELP_FEEDBACK','Feedback',11),
     (39,'Send Message','HELP_SEND_MESSAGE','Send support message',11),
     (40,'Support Tickets','HELP_SUPPORT_TICKETS','Support tickets',11),
 
@@ -143,7 +140,7 @@ let SubModuleScript = class SubModuleScript {
 -- (77, 'Packages', 'DISCOVERY_PACKAGES', 'Software package repository (Phase 3)', 18),
 -- (78, 'Deployments', 'DISCOVERY_DEPLOYMENTS', 'Software push / deployments (Phase 3)', 18),
 -- (79, 'Compliance', 'DISCOVERY_COMPLIANCE', 'Compliance policies, findings, controlled uninstall (Phase 3)', 18),
-(80, 'Software', 'ASSET_SOFTWARE', 'Discovered / installed software on the asset (Single Asset View tab)', 4),
+(80, 'Software & components', 'ASSET_SOFTWARE', 'Discovered / installed software on the asset (Single Asset View tab)', 4),
 (81, 'Endpoint Management', 'ASSET_ENDPOINT_MANAGEMENT', 'Services, event log and performance from the discovery agent (Single Asset View tab)', 4),
 -- module 20 (IT Budget) — twin: budget-db-scripts/02_budget_permissions_all_schemas.sql
 (82, 'Budget Setup', 'BUDGET_SETUP', 'Year-wise annual budget plans: add, edit, revise, phasing', 20),

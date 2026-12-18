@@ -73,8 +73,23 @@ const cache_service_helper_1 = require("../utils/cache-service-helper");
 const typeorm_2 = require("typeorm");
 const location_transfers_entity_1 = require("./entities/location-transfers.entity");
 const serial_branch_scope_1 = require("../branch-access/serial-branch-scope");
+const branch_access_1 = require("../branch-access/branch-access");
 const XlsxPopulate = __importStar(require("xlsx-populate"));
+const excel_export_formatting_1 = require("../common/excel/excel-export-formatting");
 const stocks_service_1 = require("../assets-data/stocks/stocks.service");
+const TRANSFER_SORTS = {
+    location_transfer_id: 'lt.location_transfer_id',
+    location_transfer_ticket: 'lt.location_transfer_ticket',
+    system_code: 'ass.system_code',
+    stock_serials: 'ass.stock_serials',
+    asset_title: `COALESCE(NULLIF(TRIM(ass.asset_serial_title), ''), a.asset_title)`,
+    from_location: 'fromloc.location_name',
+    to_location: 'toloc.location_name',
+    from_branch: 'frombranch.branch_name',
+    to_branch: 'tobranch.branch_name',
+    transfer_status_name: 'wstatus.working_status_type_name',
+    requested_at: 'lt.requested_at',
+};
 let LocationTransferService = class LocationTransferService {
     constructor(dataSource, notificationHelper, assetEventsService, redisService, assetDatumRepo, assetProcurementItem, assetMappingRepo, locationTransferRepo, assetStockSerialsRepository, locationsRepository, stockRepository, assetWorkingStatus, requestContext, stockSummaryRefresh, stocksService, depViewService, relationshipHookService) {
         this.dataSource = dataSource;
@@ -132,7 +147,7 @@ let LocationTransferService = class LocationTransferService {
     async generateLocationTransferTicket(locationTransferId) {
         return `LTR-${String(locationTransferId).padStart(4, '0')}`;
     }
-    async addSourceLocationForBlockedAssets(sourceLocationId, asset_stocks_unique_ids, schema) {
+    async addSourceLocationForBlockedAssets(sourceLocationId, asset_stocks_unique_ids, schema, branchIds = []) {
         if (!asset_stocks_unique_ids || !asset_stocks_unique_ids.length) {
             return { success: false, message: 'No asset stocks unique IDs provided' };
         }
@@ -158,7 +173,27 @@ let LocationTransferService = class LocationTransferService {
         if (!mapping) {
             return { success: false, message: 'Source location not found' };
         }
-        const res = await this.assetStockSerialsRepository.update({ asset_stocks_unique_id: (0, typeorm_2.In)(ids), is_deleted: 0 }, { location_id: locationMappingId });
+        let idsToUpdate = ids;
+        if (branchIds?.length) {
+            if (!branchIds.includes(Number(mapping.branch_id))) {
+                return { success: false, message: 'Source location not found' };
+            }
+            const scopedRows = await (0, branch_access_1.applyBranchFilter)({
+                qb: this.assetStockSerialsRepository
+                    .createQueryBuilder('serial')
+                    .select('serial.asset_stocks_unique_id', 'id')
+                    .where('serial.asset_stocks_unique_id IN (:...ids)', { ids })
+                    .andWhere('serial.is_deleted = :deleted', { deleted: 0 }),
+                entityKey: 'AssetStockSerials',
+                branchIds,
+            }).getRawMany();
+            const allowed = new Set(scopedRows.map((r) => Number(r.id)));
+            idsToUpdate = ids.filter((id) => allowed.has(id));
+            if (!idsToUpdate.length) {
+                return { success: false, message: 'No matching assets found to update' };
+            }
+        }
+        const res = await this.assetStockSerialsRepository.update({ asset_stocks_unique_id: (0, typeorm_2.In)(idsToUpdate), is_deleted: 0 }, { location_id: locationMappingId });
         const updated = res.affected ?? 0;
         if (!updated) {
             return { success: false, message: 'No matching assets found to update' };
@@ -266,8 +301,8 @@ let LocationTransferService = class LocationTransferService {
         COALESCE(sc_src.sub_category_name, '') AS src_sub_cat_name,
         ass_src.system_code AS src_system_code,
         ass_tgt.system_code AS tgt_system_code,
-        COALESCE(ass_src.asset_serial_title, a_src.asset_title, '') AS src_name,
-        COALESCE(ass_tgt.asset_serial_title, a_tgt.asset_title, '') AS tgt_name
+        COALESCE(NULLIF(TRIM(ass_src.asset_serial_title), ''), a_src.asset_title, '') AS src_name,
+        COALESCE(NULLIF(TRIM(ass_tgt.asset_serial_title), ''), a_tgt.asset_title, '') AS tgt_name
       FROM ${schema}.asset_mapping m
       JOIN ${schema}.asset_stock_serials ass_src ON ass_src.asset_stocks_unique_id = m.asset_stocks_unique_id
       JOIN ${schema}.assets a_src ON a_src.asset_id = ass_src.asset_id
@@ -459,7 +494,7 @@ let LocationTransferService = class LocationTransferService {
             blockedAssets,
         };
     }
-    async getAllLocationTransferAssetsList(dto) {
+    async getAllLocationTransferAssetsList(dto, branchIds = []) {
         console.log("LOCATION TRANSFER DTO", dto);
         try {
             const d = dto;
@@ -501,7 +536,7 @@ let LocationTransferService = class LocationTransferService {
             lt.location_transfer_ticket ILIKE :s${index}
             OR ass.system_code ILIKE :s${index}
             OR ass.stock_serials ILIKE :s${index}
-            OR a.asset_title ILIKE :s${index}
+            OR COALESCE(NULLIF(TRIM(ass.asset_serial_title), ''), a.asset_title) ILIKE :s${index}
             OR fromloc.location_name ILIKE :s${index}
             OR toloc.location_name ILIKE :s${index}
             OR frombranch.branch_name ILIKE :s${index}
@@ -564,6 +599,7 @@ let LocationTransferService = class LocationTransferService {
             });
             const countQb = buildJoins(this.locationTransferRepo.createQueryBuilder('lt'));
             applySearchAndFilters(countQb);
+            (0, branch_access_1.applyBranchFilter)({ qb: countQb, entityKey: 'LocationTransfer', branchIds });
             if (d.idsOnly) {
                 const idRows = await countQb
                     .select('DISTINCT lt.location_transfer_id', 'id')
@@ -575,11 +611,12 @@ let LocationTransferService = class LocationTransferService {
                 };
             }
             const qb = buildJoins(this.locationTransferRepo.createQueryBuilder('lt'));
+            (0, branch_access_1.applyBranchFilter)({ qb, entityKey: 'LocationTransfer', branchIds });
             qb.select([
                 'lt.location_transfer_id AS location_transfer_id',
                 'ass.system_code AS system_code',
                 'ass.stock_serials AS stock_serials',
-                'a.asset_title AS asset_title',
+                `COALESCE(NULLIF(TRIM(ass.asset_serial_title), ''), a.asset_title) AS asset_title`,
                 'ass.asset_stocks_unique_id AS asset_stocks_unique_id',
                 'ass.asset_id AS asset_id',
                 'ass.stock_id AS stock_id',
@@ -607,7 +644,7 @@ let LocationTransferService = class LocationTransferService {
             qb.groupBy(`
       lt.location_transfer_id, lt.requested_at, lt.reason_for_transfer,
       lt.comment_for_location_transfer, lt.location_transfer_ticket,
-      ass.system_code, ass.stock_serials, a.asset_title,
+      ass.system_code, ass.stock_serials, COALESCE(NULLIF(TRIM(ass.asset_serial_title), ''), a.asset_title),
       ass.asset_stocks_unique_id, ass.asset_id, ass.stock_id,
       fromlbm.location_mapping_id, fromloc.location_id, fromloc.location_name,
       fromloc.location_floor, frombranch.branch_id, frombranch.branch_name,
@@ -616,19 +653,7 @@ let LocationTransferService = class LocationTransferService {
       wstatus.working_status_type_id, wstatus.working_status_type_name,
       wstatus.working_status_color
     `);
-            const sortableMap = {
-                location_transfer_id: 'lt.location_transfer_id',
-                location_transfer_ticket: 'lt.location_transfer_ticket',
-                system_code: 'ass.system_code',
-                stock_serials: 'ass.stock_serials',
-                asset_title: 'a.asset_title',
-                from_location: 'fromloc.location_name',
-                to_location: 'toloc.location_name',
-                from_branch: 'frombranch.branch_name',
-                to_branch: 'tobranch.branch_name',
-                transfer_status_name: 'wstatus.working_status_type_name',
-                requested_at: 'lt.requested_at',
-            };
+            const sortableMap = TRANSFER_SORTS;
             const idColumn = 'location_transfer_id';
             const idDbColumn = 'lt.location_transfer_id';
             const defaultSort = { column: 'requested_at', order: 'DESC' };
@@ -748,7 +773,7 @@ let LocationTransferService = class LocationTransferService {
             throw error;
         }
     }
-    async completeAllAssetsLocationTransfers(userId, schema, dtos) {
+    async completeAllAssetsLocationTransfers(userId, schema, dtos, branchIds = []) {
         if (!dtos || !dtos.length) {
             return {
                 success: false,
@@ -763,6 +788,19 @@ let LocationTransferService = class LocationTransferService {
             });
             const locationMapName = new Map(allLocationsForLog.map((loc) => [loc.location_id, loc.location_name]));
             for (const dto of dtos) {
+                if (branchIds?.length) {
+                    const inBranch = await (0, branch_access_1.applyBranchFilter)({
+                        qb: manager
+                            .getRepository(location_transfers_entity_1.LocationTransfer)
+                            .createQueryBuilder('lt')
+                            .where('lt.location_transfer_id = :id', { id: Number(dto.location_transfer_id) }),
+                        entityKey: 'LocationTransfer',
+                        branchIds,
+                    }).getCount();
+                    if (inBranch === 0) {
+                        throw new common_1.NotFoundException(`Location transfer ${dto.location_transfer_id} not found`);
+                    }
+                }
                 const transfer = await manager
                     .getRepository(location_transfers_entity_1.LocationTransfer)
                     .createQueryBuilder('lt')
@@ -921,7 +959,7 @@ let LocationTransferService = class LocationTransferService {
                     stockTransfer: {
                         asset_id: assetDisplayId,
                         system_code: assetDisplayId,
-                        asset_title: serial?.asset_serial_title ?? asset?.asset_title ?? '',
+                        asset_title: serial?.asset_serial_title?.trim() || asset?.asset_title || '',
                         item_name: asset?.asset_title ?? '',
                         from_location: fromLocationName,
                         to_location: toLocationName,
@@ -970,13 +1008,15 @@ let LocationTransferService = class LocationTransferService {
         this.refreshStockSummaryFromContext();
         return transferResult;
     }
-    async getMultipleLocationTransfers(transferIds) {
+    async getMultipleLocationTransfers(transferIds, branchIds = []) {
         if (!transferIds?.length) {
             return { success: false, message: 'Transfer IDs are required' };
         }
-        const transfers = await this.locationTransferRepo.find({
-            where: { location_transfer_id: (0, typeorm_2.In)(transferIds) },
-        });
+        let transferQb = this.locationTransferRepo
+            .createQueryBuilder('lt')
+            .where('lt.location_transfer_id IN (:...transferIds)', { transferIds });
+        transferQb = (0, branch_access_1.applyBranchFilter)({ qb: transferQb, entityKey: 'LocationTransfer', branchIds });
+        const transfers = await transferQb.getMany();
         if (!transfers.length) {
             return { success: false, message: 'No location transfers found' };
         }
@@ -993,7 +1033,7 @@ let LocationTransferService = class LocationTransferService {
             'ass.asset_id AS asset_id',
             'ass.system_code AS system_code',
             'ass.stock_serials AS stock_serials',
-            'ass.asset_serial_title AS asset_title',
+            'COALESCE(NULLIF(TRIM(ass.asset_serial_title), \'\'), a.asset_title) AS asset_title',
             'ai.item_type AS item_type',
             'lbm.branch_id AS branch_id',
             'br.branch_name AS branch_name',
@@ -1017,9 +1057,21 @@ let LocationTransferService = class LocationTransferService {
             data: mergedResults,
         };
     }
-    async getLocationTransferDetail(transferId) {
+    async getLocationTransferDetail(transferId, branchIds = []) {
         if (!transferId) {
             return { success: false, message: 'Transfer ID is required' };
+        }
+        if (branchIds?.length) {
+            const inBranch = await (0, branch_access_1.applyBranchFilter)({
+                qb: this.locationTransferRepo
+                    .createQueryBuilder('lt')
+                    .where('lt.location_transfer_id = :transferId', { transferId: Number(transferId) }),
+                entityKey: 'LocationTransfer',
+                branchIds,
+            }).getCount();
+            if (inBranch === 0) {
+                return { success: false, message: 'No location transfers found' };
+            }
         }
         const transfer = await this.locationTransferRepo.findOne({
             where: { location_transfer_id: transferId },
@@ -1065,7 +1117,7 @@ let LocationTransferService = class LocationTransferService {
             }
         };
     }
-    async exportLocationTransfersToExcel(dto) {
+    async exportLocationTransfersToExcel(dto, branchIds = []) {
         try {
             const searchArray = dto.search || [];
             const filters = dto.filters || [];
@@ -1083,7 +1135,7 @@ let LocationTransferService = class LocationTransferService {
                     qb.andWhere(`(
               ass.system_code ILIKE :s${index}
               OR ass.stock_serials ILIKE :s${index}
-              OR a.asset_title ILIKE :s${index}
+              OR COALESCE(NULLIF(TRIM(ass.asset_serial_title), ''), a.asset_title) ILIKE :s${index}
               OR fromloc.location_name ILIKE :s${index}
               OR toloc.location_name ILIKE :s${index}
               OR wstatus.working_status_type_name ILIKE :s${index}
@@ -1142,11 +1194,12 @@ let LocationTransferService = class LocationTransferService {
                 completedStatus: 15,
             });
             const qb = buildJoins(this.locationTransferRepo.createQueryBuilder('lt'));
+            (0, branch_access_1.applyBranchFilter)({ qb, entityKey: 'LocationTransfer', branchIds });
             qb.select([
                 'lt.location_transfer_id AS location_transfer_id',
                 'ass.system_code AS system_code',
                 'ass.stock_serials AS stock_serials',
-                'a.asset_title AS asset_title',
+                `COALESCE(NULLIF(TRIM(ass.asset_serial_title), ''), a.asset_title) AS asset_title`,
                 'fromloc.location_name AS from_location',
                 'frombranch.branch_name AS from_branch',
                 'toloc.location_name AS to_location',
@@ -1166,19 +1219,17 @@ let LocationTransferService = class LocationTransferService {
             }
             qb.groupBy(`
         lt.location_transfer_id, lt.requested_at, lt.location_transfer_ticket,
-        ass.system_code, ass.stock_serials, a.asset_title,
+        ass.system_code, ass.stock_serials, COALESCE(NULLIF(TRIM(ass.asset_serial_title), ''), a.asset_title),
         fromloc.location_name, frombranch.branch_name,
         toloc.location_name, tobranch.branch_name,
         wstatus.working_status_type_name
       `);
-            if (sortArray.length > 0) {
-                sortArray.forEach((s) => {
-                    qb.addOrderBy(s.column === 'requested_at' ? 'lt.requested_at' : s.column, s.order?.toUpperCase() === 'DESC' ? 'DESC' : 'ASC');
-                });
-            }
-            else {
-                qb.addOrderBy('lt.location_transfer_id', 'DESC');
-            }
+            const exportSorts = sortArray.filter((s) => Object.prototype.hasOwnProperty.call(TRANSFER_SORTS, s?.column));
+            exportSorts.forEach((s) => {
+                const dir = s.order?.toUpperCase() === 'DESC' ? 'DESC' : 'ASC';
+                qb.addOrderBy(TRANSFER_SORTS[s.column], dir, dir === 'DESC' ? 'NULLS LAST' : 'NULLS FIRST');
+            });
+            qb.addOrderBy('lt.location_transfer_id', exportSorts.length && exportSorts[0].order?.toUpperCase() !== 'DESC' ? 'ASC' : 'DESC');
             const data = await qb.getRawMany();
             const workbook = await XlsxPopulate.fromBlankAsync();
             const sheet = workbook.sheet(0);
@@ -1210,6 +1261,7 @@ let LocationTransferService = class LocationTransferService {
             headers.forEach((_, i) => {
                 sheet.column(i + 1).width(headers[i].length + 10);
             });
+            (0, excel_export_formatting_1.formatExcelTable)(sheet);
             return await workbook.outputAsync();
         }
         catch (error) {
@@ -1217,7 +1269,23 @@ let LocationTransferService = class LocationTransferService {
             throw error;
         }
     }
-    async getTransferImpactPreview(schema, hostSerialId, toLocationId) {
+    async getTransferImpactPreview(schema, hostSerialId, toLocationId, branchIds = []) {
+        if (branchIds?.length) {
+            const serialInScope = await (0, branch_access_1.applyBranchFilter)({
+                qb: this.dataSource
+                    .getRepository(asset_stock_serials_entity_1.AssetStockSerials)
+                    .createQueryBuilder('serial')
+                    .where('serial.asset_stocks_unique_id = :id', { id: Number(hostSerialId) }),
+                entityKey: 'AssetStockSerials',
+                branchIds,
+            }).getCount();
+            const destInScope = branchIds.includes(Number((await this.dataSource
+                .getRepository(location_branch_mapping_entity_1.LocationBranchMapping)
+                .findOne({ where: { location_mapping_id: Number(toLocationId) } }))?.branch_id));
+            if (!serialInScope || !destInScope) {
+                throw new common_1.NotFoundException('Asset or destination location not found in your branch access');
+            }
+        }
         return this.relationshipHookService.getTransferImpactPreview(schema, hostSerialId, toLocationId);
     }
 };

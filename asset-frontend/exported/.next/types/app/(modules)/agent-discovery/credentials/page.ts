@@ -1,4 +1,4 @@
-// File: D:\Asset-Dhanshree-Work\Asset-new-theme-ui\src\app\(modules)\agent-discovery\credentials\page.tsx
+// File: D:\Sangam\Asset\Asset-new-theme-ui\src\app\(modules)\agent-discovery\credentials\page.tsx
 import * as entry from '../../../../../../src/app/(modules)/agent-discovery/credentials/page.js'
 import type { ResolvingMetadata, ResolvingViewport } from 'next/dist/lib/metadata/types/metadata-interface.js'
 

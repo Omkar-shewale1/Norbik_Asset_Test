@@ -1,4 +1,5 @@
 import { Request, Response } from 'express';
+import { LoginAttemptsService } from './login-attempts.service';
 import { ConfigRepository } from 'src/config/config.repository';
 import { RegisterUserLogin } from '../organization_register/entities/register-user-login.entity';
 import { VerifyOtpDto } from '../organization_register/verify-otp.dto';
@@ -33,7 +34,8 @@ export declare class AuthService {
     private readonly userRepo;
     private casbinRuleRepo;
     private readonly policyBuilderService;
-    constructor(tokenService: TokenService, redisService: RedisService, mailConfigService: MailConfigService, mailService: MailService, orgProfileService: OrganizationService, assetItemsService: AssetItemsService, notificationHelper: NotificationHelper, userRepository: UserRepository, configRepository: ConfigRepository, sessionRepository: Repository<Session>, registerserRepository: Repository<RegisterUserLogin>, organizationalProfileRepo: Repository<OrganizationalProfile>, userRepo: Repository<User>, casbinRuleRepo: Repository<CasbinRule>, policyBuilderService: PolicyBuilderService);
+    private readonly loginAttempts;
+    constructor(tokenService: TokenService, redisService: RedisService, mailConfigService: MailConfigService, mailService: MailService, orgProfileService: OrganizationService, assetItemsService: AssetItemsService, notificationHelper: NotificationHelper, userRepository: UserRepository, configRepository: ConfigRepository, sessionRepository: Repository<Session>, registerserRepository: Repository<RegisterUserLogin>, organizationalProfileRepo: Repository<OrganizationalProfile>, userRepo: Repository<User>, casbinRuleRepo: Repository<CasbinRule>, policyBuilderService: PolicyBuilderService, loginAttempts: LoginAttemptsService);
     validateUser(loginDto: LoginDto, response: Response, req: Request): Promise<{
         success: boolean;
         message: string;

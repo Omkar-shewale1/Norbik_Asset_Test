@@ -44,7 +44,8 @@ function filterValues(input, column) {
 function paginate(rows, input, defaultSort, sortable) {
     const s = (input?.sort || []).find((x) => x?.column && sortable.includes(x.column));
     const column = s?.column || defaultSort.column;
-    const dir = String(s?.order || defaultSort.order).toUpperCase() === 'DESC' ? -1 : 1;
+    const requested = String(s?.order || defaultSort.order).toUpperCase() === 'DESC' ? -1 : 1;
+    const dir = column === 'is_active' ? -requested : requested;
     const sorted = [...rows].sort((a, b) => {
         const av = a[column];
         const bv = b[column];
@@ -56,6 +57,8 @@ function paginate(rows, input, defaultSort, sortable) {
             return -1;
         if (typeof av === 'number' && typeof bv === 'number')
             return (av - bv) * dir;
+        if (av instanceof Date && bv instanceof Date)
+            return (av.getTime() - bv.getTime()) * dir;
         return String(av).localeCompare(String(bv), undefined, { numeric: true, sensitivity: 'base' }) * dir;
     });
     const limit = input?.all

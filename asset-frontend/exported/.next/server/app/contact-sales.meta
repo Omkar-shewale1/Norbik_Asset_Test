@@ -3,5 +3,13 @@
     "x-nextjs-stale-time": "300",
     "x-nextjs-prerender": "1",
     "x-next-cache-tags": "_N_T_/layout,_N_T_/(auth)/layout,_N_T_/(auth)/(pages)/layout,_N_T_/(auth)/(pages)/contact-sales/layout,_N_T_/(auth)/(pages)/contact-sales/page,_N_T_/contact-sales"
+  },
+  "routeCache": {
+    "key": "/route-cache/APP_PAGE/5467159fa32504aee8c7700c3a9e651f559743241992271aa14066483a907ec9/$/contact-sales",
+    "owner": {
+      "kind": "APP_PAGE",
+      "sourceRoute": "/(auth)/(pages)/contact-sales/page"
+    },
+    "isFallback": false
   }
 }

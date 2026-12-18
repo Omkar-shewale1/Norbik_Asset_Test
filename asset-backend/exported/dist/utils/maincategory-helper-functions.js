@@ -33,17 +33,66 @@ var __importStar = (this && this.__importStar) || (function () {
     };
 })();
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.deleteFileIfExists = void 0;
+exports.deleteFileIfExists = exports.isSafeIconValue = exports.toSafeUploadsRelative = void 0;
 const fs = __importStar(require("fs"));
 const path = __importStar(require("path"));
-const deleteFileIfExists = async (filePath) => {
-    console.log('Deleting file at path:', filePath);
-    if (!filePath)
+const toSafeUploadsRelative = (stored) => {
+    if (typeof stored !== 'string')
+        return null;
+    const raw = stored.trim();
+    if (!raw || raw.includes('\0') || raw.includes('\\') || raw.includes('%'))
+        return null;
+    const rel = raw.replace(/^\/+/, '');
+    if (/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(rel))
+        return null;
+    const parts = rel.split('/');
+    if (parts.some((p) => p === '..' || p === '.' || p === ''))
+        return null;
+    if (parts[0] !== 'uploads' || parts.length < 2)
+        return null;
+    return parts.join('/');
+};
+exports.toSafeUploadsRelative = toSafeUploadsRelative;
+const isSafeIconValue = (value) => {
+    if (typeof value !== 'string')
+        return false;
+    const v = value.trim();
+    if (v.includes('\0') || v.includes('\\'))
+        return false;
+    if (v.includes('<') || v.includes('>'))
+        return false;
+    if (/^[a-zA-Z]:/.test(v))
+        return false;
+    if (v.split('/').some((p) => p === '..'))
+        return false;
+    return true;
+};
+exports.isSafeIconValue = isSafeIconValue;
+const deleteFileIfExists = async (filePath, opts = {}) => {
+    const root = opts.root ?? process.cwd();
+    const rel = (0, exports.toSafeUploadsRelative)(filePath);
+    if (!rel)
         return;
-    const fullPath = path.join(process.cwd(), filePath);
-    console.log('Full file path:', fullPath);
-    if (fs.existsSync(fullPath)) {
-        await fs.promises.unlink(fullPath);
+    const parts = rel.split('/');
+    const inLegacyIconFolder = parts.length === 3 &&
+        (parts[1] === 'category-icons' || parts[1] === 'subcategory-icons');
+    const orgOk = /^[1-9]\d*$/.test(String(opts.orgId ?? ''));
+    const inOwnImages = orgOk &&
+        parts.length === 4 &&
+        parts[1] === String(opts.orgId) &&
+        parts[2] === 'images';
+    if (!inLegacyIconFolder && !inOwnImages)
+        return;
+    const base = path.resolve(root, 'uploads');
+    const fullPath = path.resolve(root, rel);
+    if (!fullPath.startsWith(base + path.sep))
+        return;
+    try {
+        const st = await fs.promises.lstat(fullPath);
+        if (st.isFile())
+            await fs.promises.unlink(fullPath);
+    }
+    catch {
     }
 };
 exports.deleteFileIfExists = deleteFileIfExists;

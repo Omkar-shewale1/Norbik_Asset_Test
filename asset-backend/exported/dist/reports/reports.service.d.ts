@@ -13,6 +13,8 @@ export declare class ReportsService {
     private readonly specialPermissionRepo;
     private readonly policyAttrRepo;
     constructor(dataSource: DataSource, requestContext: RequestContextService, redisService: RedisService, specialPermissionRepo: Repository<SpecialPermissionsMaster>, policyAttrRepo: Repository<PolicyAttribute>);
+    private resolveTotal;
+    private branchSerialIds;
     private resolveSchema;
     private buildBaseCte;
     private buildFilters;
@@ -45,7 +47,7 @@ export declare class ReportsService {
         limit: any;
     } | {
         status: boolean;
-        reportType: "status" | "working_condition" | "ownership" | "purchase_month" | "asset_register";
+        reportType: "status" | "ownership" | "working_condition" | "purchase_month" | "asset_register";
         rows: any;
         totals: any;
         count: any;

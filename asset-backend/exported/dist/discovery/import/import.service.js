@@ -29,6 +29,7 @@ const device_repository_1 = require("../store/device.repository");
 const asset_mapping_service_1 = require("../../asset-mapping/asset-mapping.service");
 const software_inventory_service_1 = require("./software-inventory.service");
 const auto_collect_service_1 = require("../endpoint/auto-collect.service");
+const safe_error_message_1 = require("../../common/errors/safe-error-message");
 const CATEGORY_HINTS = {
     'windows-host': [
         'IT',
@@ -233,7 +234,7 @@ let DiscoveryImportService = class DiscoveryImportService {
                 results.push({
                     deviceId: item?.deviceId,
                     status: 'failed',
-                    message: error?.message ?? 'Unknown error during import',
+                    message: (0, safe_error_message_1.safeErrorMessage)(error, 'Unknown error during import'),
                 });
             }
         }
@@ -390,7 +391,7 @@ let DiscoveryImportService = class DiscoveryImportService {
             return {
                 deviceId: item.deviceId,
                 status: 'failed',
-                message: error?.message || 'Failed to create stock',
+                message: (0, safe_error_message_1.safeErrorMessage)(error, 'Failed to create stock'),
                 assetId,
             };
         }
@@ -449,7 +450,7 @@ let DiscoveryImportService = class DiscoveryImportService {
                     name: sw.name,
                     status: 'FAILED',
                     maintainInventory: !!sw.maintainInventory,
-                    message: error?.message ?? 'Software processing failed',
+                    message: (0, safe_error_message_1.safeErrorMessage)(error, 'Software processing failed'),
                 })),
             };
         }

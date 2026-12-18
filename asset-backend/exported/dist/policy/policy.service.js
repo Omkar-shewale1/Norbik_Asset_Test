@@ -31,6 +31,18 @@ const create_policy_dto_1 = require("./dto/create-policy.dto");
 const acknowledgement_entity_1 = require("./entities/acknowledgement.entity");
 const policy_master_entity_1 = require("./entities/policy-master.entity");
 const policy_version_entity_1 = require("./entities/policy-version.entity");
+const categoryNamesSql = (column) => `(SELECT string_agg(COALESCE(c.main_category_name, t.x), ', ' ORDER BY t.ord)
+        FROM (
+          SELECT btrim(e.x) AS x, e.ord FROM jsonb_array_elements_text(
+            CASE WHEN jsonb_typeof(${column}) = 'array' THEN ${column} ELSE '[]'::jsonb END
+          ) WITH ORDINALITY AS e(x, ord)
+          UNION ALL
+          SELECT btrim(e.x), e.ord FROM unnest(string_to_array(
+            CASE WHEN jsonb_typeof(${column}) IN ('string', 'number') THEN ${column} #>> '{}' ELSE '' END, ','
+          )) WITH ORDINALITY AS e(x, ord)
+        ) t
+        LEFT JOIN asset_main_category c ON c.main_category_id::text = t.x
+        WHERE t.x <> '')`;
 let PolicyService = PolicyService_1 = class PolicyService {
     constructor(dataSource, requestContext, redisService, notificationHelper, userRepository) {
         this.dataSource = dataSource;
@@ -45,7 +57,8 @@ let PolicyService = PolicyService_1 = class PolicyService {
         return JSON.stringify([
             {
                 name: file.originalname,
-                path: `/uploads/policy_documents/${file.filename}`,
+                path: file.storedPath ??
+                    `/uploads/policy_documents/${file.filename}`,
                 size: file.size,
                 type: file.mimetype,
                 uploadedDate: new Date(),
@@ -943,6 +956,20 @@ let PolicyService = PolicyService_1 = class PolicyService {
             creator.last_name
           ) ILIKE :s${i}
       )
+      OR EXISTS (
+        SELECT 1
+        FROM asset_main_category sc
+        WHERE sc.main_category_name ILIKE :s${i}
+          AND sc.main_category_id::text IN (
+            SELECT btrim(e.x) FROM jsonb_array_elements_text(
+              CASE WHEN jsonb_typeof(p.category) = 'array' THEN p.category ELSE '[]'::jsonb END
+            ) AS e(x)
+            UNION ALL
+            SELECT btrim(e.x) FROM unnest(string_to_array(
+              CASE WHEN jsonb_typeof(p.category) IN ('string', 'number') THEN p.category #>> '{}' ELSE '' END, ','
+            )) AS e(x)
+          )
+      )
     )`, {
                     [`s${i}`]: `%${value}%`,
                 });
@@ -1001,23 +1028,60 @@ let PolicyService = PolicyService_1 = class PolicyService {
             applySearchAndFilters(countQb);
             return countQb.getCount();
         }, 30);
+        const versionNum = (alias) => `CASE WHEN ${alias}.version ~ '^[0-9]+(\\.[0-9]+)?$' THEN ${alias}.version::numeric END`;
+        const wantedStatuses = (statusFilter || [])
+            .map((v) => String(v).trim().toUpperCase())
+            .filter(Boolean);
+        const currentVersion = (alias, filtered) => `
+      SELECT ${alias}.policy_version_id FROM policy_version ${alias}
+      WHERE ${alias}.policy_id = p.policy_id${filtered && wantedStatuses.length
+            ? ` AND UPPER(${alias}.status) IN (:...sortStatuses)`
+            : ''}
+      ORDER BY ${alias}.is_current DESC NULLS LAST, ${versionNum(alias)} DESC NULLS LAST, ${alias}.policy_version_id DESC
+      LIMIT 1`;
+        const cvField = (field) => `(SELECT cv.${field} FROM policy_version cv WHERE cv.policy_version_id = (${currentVersion('cv0', true)}))`;
         const sortableMap = {
             policy_id: 'p.policy_id',
             policy_name: 'p.policy_name',
             created_at: 'p.created_at',
+            category_sort: categoryNamesSql('p.category'),
+            version_sort: `(SELECT ${versionNum('cv')} FROM policy_version cv WHERE cv.policy_version_id = (${currentVersion('cv0', true)}))`,
+            owner_sort: `(SELECT NULLIF(concat_ws(' ', NULLIF(u.first_name, ''), NULLIF(u.middle_name, ''), NULLIF(u.last_name, '')), '')
+        FROM users u WHERE u.user_id = p.created_by)`,
+            status_sort: `COALESCE(${cvField('status')}, 'DRAFT')`,
+            released_sort: cvField('released_date'),
+            ack_sort: `COALESCE((SELECT ROUND(SUM(CASE WHEN ak.is_acknowledged = true THEN 1 ELSE 0 END) * 100.0 / NULLIF(COUNT(*), 0))::int
+        FROM policy_acknowledgement ak
+        WHERE ak.policy_version_id = (${currentVersion('cv1', false)})), 0)`,
         };
+        const POLICY_SORT_ALIASES = {
+            category: 'category_sort',
+            version: 'version_sort',
+            owner: 'owner_sort',
+            created_by_name: 'owner_sort',
+            status: 'status_sort',
+            released_date: 'released_sort',
+            acknowledgement_percentage: 'ack_sort',
+        };
+        const keysetSortArray = sortArray.map((s) => POLICY_SORT_ALIASES[s?.column]
+            ? { ...s, column: POLICY_SORT_ALIASES[s.column] }
+            : s);
         const idColumn = 'policy_id';
         const idDbColumn = 'p.policy_id';
         const defaultSort = { column: 'created_at', order: 'DESC' };
         const qb = buildBaseQuery(policyRepo.createQueryBuilder('p'));
         applySearchAndFilters(qb);
         qb.select('p.policy_id', 'policy_id');
+        qb.addSelect('p.policy_name', 'policy_name');
+        qb.addSelect('p.created_at', 'created_at');
+        if (wantedStatuses.length)
+            qb.setParameter('sortStatuses', wantedStatuses);
         let plan;
         if (jumpToLast) {
             plan = (0, keyset_pagination_1.buildKeyset)({
                 qb,
                 columnMap: sortableMap,
-                sort: sortArray,
+                sort: keysetSortArray,
                 defaultSort,
                 idColumn,
                 idDbColumn,
@@ -1029,7 +1093,7 @@ let PolicyService = PolicyService_1 = class PolicyService {
             plan = (0, keyset_pagination_1.buildKeyset)({
                 qb,
                 columnMap: sortableMap,
-                sort: sortArray,
+                sort: keysetSortArray,
                 defaultSort,
                 idColumn,
                 idDbColumn,
@@ -1042,13 +1106,17 @@ let PolicyService = PolicyService_1 = class PolicyService {
             plan = (0, keyset_pagination_1.buildKeyset)({
                 qb,
                 columnMap: sortableMap,
-                sort: sortArray,
+                sort: keysetSortArray,
                 defaultSort,
                 idColumn,
                 idDbColumn,
                 cursor: cursorToken,
                 direction,
             });
+        }
+        if (!['policy_id', 'policy_name', 'created_at'].includes(plan.sortColumn) &&
+            sortableMap[plan.sortColumn]) {
+            qb.addSelect(sortableMap[plan.sortColumn], plan.sortColumn);
         }
         const idResult = usingOffset
             ? await qb.getRawMany()
@@ -1231,6 +1299,20 @@ let PolicyService = PolicyService_1 = class PolicyService {
         (
           LOWER(pm.policy_name) LIKE LOWER(:search)
           OR LOWER(pm.category::text) LIKE LOWER(:search)
+          OR EXISTS (
+            SELECT 1
+            FROM asset_main_category sc
+            WHERE LOWER(sc.main_category_name) LIKE LOWER(:search)
+              AND sc.main_category_id::text IN (
+                SELECT btrim(e.x) FROM jsonb_array_elements_text(
+                  CASE WHEN jsonb_typeof(pm.category) = 'array' THEN pm.category ELSE '[]'::jsonb END
+                ) AS e(x)
+                UNION ALL
+                SELECT btrim(e.x) FROM unnest(string_to_array(
+                  CASE WHEN jsonb_typeof(pm.category) IN ('string', 'number') THEN pm.category #>> '{}' ELSE '' END, ','
+                )) AS e(x)
+              )
+          )
         )
         `, {
                     search: `%${searchQuery}%`,
@@ -1301,8 +1383,8 @@ let PolicyService = PolicyService_1 = class PolicyService {
             ack_sort: ackSortSql,
             pm_policy_id: 'pm.policy_id',
             pm_policy_name: 'pm.policy_name',
-            pm_category: 'pm.category',
-            pv_version: 'pv.version',
+            category_sort: categoryNamesSql('pm.category'),
+            version_sort: `CASE WHEN pv.version ~ '^[0-9]+(\\.[0-9]+)?$' THEN pv.version::numeric END`,
             pv_released_date: 'pv.released_date',
             pv_created_at: 'pv.created_at',
             pv_policy_version_id: 'pv.policy_version_id',
@@ -1310,9 +1392,9 @@ let PolicyService = PolicyService_1 = class PolicyService {
         const sortAliasMap = {
             policy_id: 'pm_policy_id',
             policy_name: 'pm_policy_name',
-            category: 'pm_category',
-            category_names: 'pm_category',
-            version: 'pv_version',
+            category: 'category_sort',
+            category_names: 'category_sort',
+            version: 'version_sort',
             released_date: 'pv_released_date',
             created_at: 'pv_created_at',
             status: 'status_sort',
@@ -1361,6 +1443,8 @@ let PolicyService = PolicyService_1 = class PolicyService {
         qb.addSelect(archivedSql, 'row_archived');
         qb.addSelect(statusSortSql, 'status_sort');
         qb.addSelect(ackSortSql, 'ack_sort');
+        qb.addSelect(sortableMap.category_sort, 'category_sort');
+        qb.addSelect(sortableMap.version_sort, 'version_sort');
         applySearchAndFilters(qb);
         let plan;
         if (jumpToLast) {
@@ -2039,11 +2123,11 @@ let PolicyService = PolicyService_1 = class PolicyService {
         const limit = Math.min(Math.max(Number(dto.pagination?.limit || 10), 1), 100);
         const cursorToken = typeof dto.cursor === 'string' ? dto.cursor : null;
         const direction = dto.direction === 'prev' ? 'prev' : 'next';
-        const jumpToLast = dto.jumpToLast === true;
-        const jumpPage = dto.page
+        let jumpToLast = dto.jumpToLast === true;
+        let jumpPage = dto.page
             ? Number(dto.page)
             : undefined;
-        const usingOffset = !!jumpPage && jumpPage > 1 && !jumpToLast;
+        let usingOffset = !!jumpPage && jumpPage > 1 && !jumpToLast;
         const ackRepo = this.dataSource.getRepository(acknowledgement_entity_1.PolicyAcknowledgement);
         const buildBaseQuery = (qb) => qb
             .where('ak.policy_id = :policy_id', { policy_id })
@@ -2064,12 +2148,27 @@ let PolicyService = PolicyService_1 = class PolicyService {
             applyTypeFilter(countQb);
             return countQb.getCount();
         }, 30);
+        if (jumpToLast && total > limit) {
+            jumpPage = Math.ceil(total / limit);
+            jumpToLast = false;
+            usingOffset = true;
+        }
         const idColumn = 'ak_ak_id';
         const idDbColumn = 'ak.ak_id';
+        const ackNameExpr = `CASE
+          WHEN ak.applicable_type = 'USER' THEN CONCAT(u.first_name, ' ', COALESCE(u.last_name, ''))
+          WHEN ak.applicable_type = 'BRANCH' THEN b.branch_name
+          WHEN ak.applicable_type = 'DEPARTMENT' THEN d.department_name
+          WHEN ak.applicable_type = 'PROJECT' THEN p.project_name
+          WHEN ak.applicable_type = 'LOCATION' THEN l.location_name
+          ELSE ak.applicable_to_id::text
+        END`;
         const sortableMap = {
             ak_ak_id: 'ak.ak_id',
             ak_created_at: 'ak.created_at',
-            ak_applicable_type: 'ak.applicable_type',
+            ak_applicable_type: 'ak.applicable_type::text',
+            ak_applicable_to_name: ackNameExpr,
+            ak_is_acknowledged: 'ak.is_acknowledged',
         };
         const defaultSort = { column: 'ak_created_at', order: 'DESC' };
         const sortArray = (dto.sort || []).length
@@ -2145,6 +2244,9 @@ let PolicyService = PolicyService_1 = class PolicyService {
                 cursor: cursorToken,
                 direction,
             });
+        }
+        if (plan.sortColumn === 'ak_applicable_to_name') {
+            qb.addSelect(ackNameExpr, 'ak_applicable_to_name');
         }
         const idResult = usingOffset
             ? await qb.getRawMany()

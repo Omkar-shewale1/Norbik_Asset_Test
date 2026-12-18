@@ -90,15 +90,20 @@ export declare class OrganizationService {
     constructor(dataSource: DataSource, databaseService: DatabaseService, redisService: RedisService, mailService: MailService, mailConfigService: MailConfigService, authService: AuthService, EntityLookupService: EntityLookupService, notificationHelper: NotificationHelper, rolesService: RolesPermissionsService, locationsService: LocationsService, userRepository: Repository<User>, locationTransfer: Repository<LocationTransfer>, registerUser: Repository<RegisterUserLogin>, registerOrganization: Repository<RegisterOrganization>, vendorRepository: Repository<OrganizationVendors>, branchRepository: Repository<Branch>, departmentRepository: Repository<Department>, locationBranchMappingRepository: Repository<LocationBranchMapping>, rolesPermissionRepository: Repository<RolesPermission>, assetViewRepo: Repository<AssetStockSerialsView>, designationsRepository: Repository<Designations>, locationRepository: Repository<Locations>, pincodesRepository: Repository<Pincodes>, orgStatRepository: Repository<OrgStat>, qrCodeSettingRepo: Repository<QrCodeSetting>, assetMappingRepository: Repository<AssetMappingRepository>, assetMaintenanceRepository: Repository<AssetMaintenance>, assetIdSettingsRepo: Repository<AssetIDSettings>, locationAssetCountsView: Repository<LocationAssetCountsView>, otherSettingsEntityRepo: Repository<OtherSettingsEntity>, assetLimitRepo: Repository<AssetLimitation>, organizationalProfileRepo: Repository<OrganizationalProfile>, assetStockSerialsRepository: Repository<AssetStockSerials>, inRepo: Repository<InAppNotifications>, depViewService: DepreciationViewService, dropdownCache: DropdownCacheService, requestContext: RequestContextService, stockSummaryRefresh: StockSummaryRefreshService);
     private sanitizeValue;
     private sanitizeValue2;
+    private branchScopeKey;
+    private scopeIntegers;
+    private assetMappingScopeSql;
+    assertUsersWithinBranchScope(userIds: number[], branchIds?: number[], loginUserId?: number | null): Promise<void>;
+    assertBranchesWithinScope(branchIdsToCheck: number[], branchIds?: number[]): void;
     getUserDropdown(branchIds?: number[]): Promise<{
         label: string;
         value: number;
         is_active: number;
     }[]>;
     getCounts(branchIds: number[], schema: any, register_user_login: any): Promise<any>;
-    getDashboardCounts(): Promise<any>;
-    getDepartmentWiseAssetCounts(): Promise<any>;
-    getStatusWiseAssetCounts(): Promise<any>;
+    getDashboardCounts(branchIds?: number[]): Promise<any>;
+    getDepartmentWiseAssetCounts(branchIds?: number[]): Promise<any>;
+    getStatusWiseAssetCounts(branchIds?: number[]): Promise<any>;
     updateOrgainzationProfileValues(dto: UpdateOrganizationalProfileDto, organization_Id: number): Promise<{
         message: string;
         organization: OrganizationalProfile;
@@ -106,7 +111,7 @@ export declare class OrganizationService {
     fetchIndustryTypes(): Promise<any>;
     getLogoAsBase64(logoPath: string): string | null;
     fetchOrganizationalProfile(dto: any): Promise<any>;
-    manageAssetsSidebarCount(): Promise<{
+    manageAssetsSidebarCount(branchIds?: number[]): Promise<{
         totalPending: number;
         breakdown: {
             transfer: number;
@@ -146,7 +151,7 @@ export declare class OrganizationService {
         status: HttpStatus;
         message: string;
     }>;
-    fetchOrganizationDeparments(searchQuery?: string): Promise<any>;
+    fetchOrganizationDeparments(searchQuery?: string, branchIds?: number[]): Promise<any>;
     fetchOrganizationDepartmentsDropdown(searchQuery?: string): Promise<any>;
     getDepartmentDropdown(): Promise<{
         label: string;
@@ -173,7 +178,7 @@ export declare class OrganizationService {
     } | {
         status: number;
         message: string;
-        error: any;
+        error: string;
         data?: undefined;
     }>;
     exportVendorCSV(): Promise<{
@@ -222,6 +227,7 @@ export declare class OrganizationService {
             name?: string;
         }[];
     }>;
+    private getVendorIdsInUseUnscoped;
     deactivateVendors(vendorIds: number[], systemUserId: number): Promise<{
         success: boolean;
         message: string;
@@ -276,12 +282,12 @@ export declare class OrganizationService {
     getPublicUserID(private_user_id: number): Promise<number>;
     getUserByPublicIDForBranch(public_user_id: number, queryRunner?: QueryRunner): Promise<number>;
     fetchOrganizationRoles(): Promise<any>;
-    fetchAllUsers2(branch_id?: number, department_id?: number): Promise<any>;
+    fetchAllUsers2(branch_id?: number, department_id?: number, branchIds?: number[], loginUserId?: number | null): Promise<any>;
     getAllOrganizationBranches(): Promise<any>;
     getAllDepartmentAndItsDegination(): Promise<any>;
     private getUserImportLocations;
     generateUserTemplate(branchIds: number[], type?: string): Promise<any>;
-    exportFilteredExcelForUsers(dto: ListViewDtoForExcleExport): Promise<Buffer>;
+    exportFilteredExcelForUsers(dto: ListViewDtoForExcleExport, branchIds?: number[], loginUserId?: number | null): Promise<Buffer>;
     assertCallerPermission(req: any, attrKey: string, message?: string): Promise<import("src/common/session/special-permission").AuthContext>;
     private passwordSetupLink;
     sendResetPasswordEmailByAdmin(userId: number, decrypted_system_user_id: number): Promise<{
@@ -356,7 +362,7 @@ export declare class OrganizationService {
     } | {
         status: number;
         message: string;
-        error: any;
+        error: string;
         data?: undefined;
     }>;
     fetchSingleUsersProfile(user_id: number): Promise<{
@@ -421,17 +427,18 @@ export declare class OrganizationService {
     } | {
         status: number;
         message: string;
-        error: any;
+        error: string;
         data?: undefined;
     }>;
+    private saveUserProfileImageBase64;
     uploadUserProfileImage(file: Express.Multer.File): Promise<{
         status: HttpStatus;
         message: string;
         data: {
-            profile_image: string;
+            profile_image: any;
         };
     }>;
-    createNewUser(payload: any, organizationId: number, createdBy: number): Promise<{
+    createNewUser(payload: any, organizationId: number, createdBy: number, verifiedOrgId?: number): Promise<{
         status: HttpStatus;
         message: string;
         data: {
@@ -444,7 +451,7 @@ export declare class OrganizationService {
         message: string;
     }>;
     private sendReinviteNotificationAsync;
-    updateUserManagementData(payload: any): Promise<{
+    updateUserManagementData(payload: any, verifiedOrgId?: number): Promise<{
         status: HttpStatus;
         message: string;
         data: {
@@ -460,6 +467,7 @@ export declare class OrganizationService {
             failed: any[];
         };
     }>;
+    private getUserIdsWithAssetsUnscoped;
     deactivateUsers(userIds: number[], systemUserId: number): Promise<{
         status: string;
         message: string;
@@ -532,6 +540,7 @@ export declare class OrganizationService {
             name?: string;
         }[];
     }>;
+    private getBranchUsageUnscoped;
     deactivateBranches(branchIds: number[], systemUserId: number): Promise<{
         success: boolean;
         message: string;
@@ -561,7 +570,7 @@ export declare class OrganizationService {
         };
     }>;
     downloadBranchImportTemplate(): Promise<any>;
-    exportOrganizationBranchesExcel(dto: ListViewDtoForExcleExport): Promise<Buffer>;
+    exportOrganizationBranchesExcel(dto: ListViewDtoForExcleExport, branchIds?: number[]): Promise<Buffer>;
     findPincodeviaStateAndCity(pincode: string): Promise<Pincodes>;
     recordMetric(metric: string, value: number): Promise<{
         metric: string;
@@ -601,7 +610,7 @@ export declare class OrganizationService {
         data: {
             mapping_id: any;
             asset_id: any;
-            asset_name: any;
+            asset_name: string;
             asset_stocks_unique_id: any;
             stock_id: any;
             main_category_name: any;
@@ -726,6 +735,11 @@ export declare class OrganizationService {
         currentUsage: string | number | boolean;
         limitReached: boolean;
     }>;
+    private resolveBillingOrgId;
+    getBillingOrgLimitationsFromSession(orgId: number, userId: number): Promise<any>;
+    checkBillingRestrictionByFeatureFromSession(orgId: number, featureId: number): Promise<any>;
+    getBillingOrgSubscriptionDetailsFromSession(orgId: number, userId: number): Promise<any>;
+    getBillingAssetRestrictionsFromSession(orgId: number, userId: number): Promise<any>;
     private hashPassword;
     createNotification(dto: CreateNotificationDto, organizationId: number): Promise<InAppNotifications>;
     getUserIdFromPublicId(publicUserId: number): Promise<number>;
@@ -742,7 +756,7 @@ export declare class OrganizationService {
         status: HttpStatus;
         message: string;
         data: {
-            profile_image: string;
+            profile_image: any;
         };
     }>;
     clearNotifications(organizationId: number, id?: number, recipientId?: string): Promise<{

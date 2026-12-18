@@ -50,6 +50,7 @@ const common_1 = require("@nestjs/common");
 const typeorm_1 = require("@nestjs/typeorm");
 const typeorm_2 = require("typeorm");
 const serial_branch_scope_1 = require("../branch-access/serial-branch-scope");
+const branch_access_1 = require("../branch-access/branch-access");
 const keyset_pagination_1 = require("../common/pagination/keyset-pagination");
 const OPERATIONAL_RELATION_TYPE = 'REL-001';
 const asset_mapping_entity_1 = require("./entities/asset-mapping.entity");
@@ -73,9 +74,11 @@ const entity_lookup_service_1 = require("../organizational-profile/entity-lookup
 const branches_entity_1 = require("../organizational-profile/entity/branches.entity");
 const department_entity_1 = require("../organizational-profile/entity/department.entity");
 const XlsxPopulate = __importStar(require("xlsx-populate"));
+const excel_export_formatting_1 = require("../common/excel/excel-export-formatting");
 const asset_item_entity_1 = require("../assets-data/asset-items/entities/asset-item.entity");
 const asset_assignment_log_entity_1 = require("./entities/asset-assignment-log.entity");
 const relationship_error_codes_1 = require("./constants/relationship-error-codes");
+const safe_error_message_1 = require("../common/errors/safe-error-message");
 let AssetMappingService = class AssetMappingService {
     getMappedAssegetAllMappedAssetsSortedBySerialIdtsToAssets(asset_id) {
         throw new Error('Method not implemented.');
@@ -137,6 +140,27 @@ let AssetMappingService = class AssetMappingService {
             console.error('[StockSummaryRefresh] context resolve failed:', err);
         }
     }
+    async resetHostStatusIfUnassigned(schema, serialId, userId) {
+        const activeAllocations = await this.dataSource.query(`
+      SELECT 1
+      FROM ${schema}.asset_mapping
+      WHERE asset_stocks_unique_id = $1
+        AND is_active = 1
+        AND is_deleted = 0
+        AND (target_type NOT IN ('ASSET', 'SOFTWARE') OR target_type IS NULL)
+      LIMIT 1;
+      `, [serialId]);
+        if (activeAllocations?.length)
+            return;
+        await this.dataSource.query(`
+      UPDATE ${schema}.asset_stock_serials
+      SET current_status_id = 1,
+          working_status_type_id = 20,
+          updated_by = $2
+      WHERE asset_stocks_unique_id = $1
+        AND (current_status_id = 7 OR working_status_type_id = 5);
+      `, [serialId, userId]);
+    }
     async resolveOrgIdFromSchema(schema) {
         try {
             const cleanSchema = schema.replace(/^org_/, '');
@@ -147,7 +171,25 @@ let AssetMappingService = class AssetMappingService {
             return null;
         }
     }
-    async findAll(page, limit, searchQuery, customFilters, asset_id, status) {
+    async isSerialInBranch(serialId, branchIds = []) {
+        if (!branchIds?.length)
+            return true;
+        const qb = this.dataSource
+            .getRepository(asset_stock_serials_entity_1.AssetStockSerials)
+            .createQueryBuilder('serial')
+            .where('serial.asset_stocks_unique_id = :id', { id: Number(serialId) });
+        return (await (0, branch_access_1.applyBranchFilter)({ qb, entityKey: 'AssetStockSerials', branchIds }).getCount()) > 0;
+    }
+    async isMappingInBranch(mappingId, branchIds = []) {
+        if (!branchIds?.length)
+            return true;
+        const qb = this.assetMappingRepository
+            .createQueryBuilder('mapping')
+            .leftJoin('mapping.stock_serial', 'serial')
+            .where('mapping.mapping_id = :id', { id: Number(mappingId) });
+        return (await (0, branch_access_1.applyBranchFilter)({ qb, entityKey: 'AssetStockSerials', branchIds }).getCount()) > 0;
+    }
+    async findAll(page, limit, searchQuery, customFilters, asset_id, status, branchIds = []) {
         console.log('customFilters', customFilters);
         try {
             const qb = this.assetMappingRepository
@@ -164,6 +206,10 @@ let AssetMappingService = class AssetMappingService {
                 active: 1,
                 deleted: 0,
             });
+            if (branchIds?.length) {
+                qb.leftJoin('mapping.stock_serial', 'serial');
+                (0, branch_access_1.applyBranchFilter)({ qb, entityKey: 'AssetStockSerials', branchIds });
+            }
             if (asset_id) {
                 qb.andWhere('mapping.asset_id = :asset_id', { asset_id });
             }
@@ -228,6 +274,7 @@ let AssetMappingService = class AssetMappingService {
             }
             const [results, total] = await qb
                 .orderBy(sortField, sortDirection)
+                .addOrderBy('mapping.mapping_id', sortDirection)
                 .skip((page - 1) * limit)
                 .take(limit)
                 .getManyAndCount();
@@ -294,6 +341,7 @@ let AssetMappingService = class AssetMappingService {
         headers.forEach((_, i) => {
             sheet.column(i + 1).width(headers[i].length + 10);
         });
+        (0, excel_export_formatting_1.formatExcelTable)(sheet);
         return await workbook.outputAsync();
     }
     async fetchSingleAssetAvailableQty(asset_id) {
@@ -388,12 +436,15 @@ let AssetMappingService = class AssetMappingService {
             return {
                 status: 500,
                 message: 'An error occurred while fetching available unique IDs',
-                error: err.message,
+                error: (0, safe_error_message_1.safeErrorMessage)(err),
             };
         }
     }
-    async findSingleAssetMapping(mapping_id) {
+    async findSingleAssetMapping(mapping_id, branchIds = []) {
         try {
+            if (!(await this.isMappingInBranch(mapping_id, branchIds))) {
+                return { status: 404, message: `No asset mapping found for ID ${mapping_id}`, data: null };
+            }
             let whereCondition = { mapping_id: mapping_id };
             const result = await this.assetMappingRepository
                 .createQueryBuilder('mapping')
@@ -479,8 +530,11 @@ let AssetMappingService = class AssetMappingService {
             };
         });
     }
-    async getSingleAssetMapping(mapping_id) {
+    async getSingleAssetMapping(mapping_id, branchIds = []) {
         try {
+            if (!(await this.isMappingInBranch(mapping_id, branchIds))) {
+                return { status: 404, message: `No asset mapping found for ID ${mapping_id}`, data: null };
+            }
             const mapping = await this.assetMappingRepository
                 .createQueryBuilder('mapping')
                 .leftJoinAndSelect('mapping.asset', 'asset')
@@ -530,7 +584,7 @@ let AssetMappingService = class AssetMappingService {
             return {
                 status: 500,
                 message: 'An error occurred while fetching the mapping',
-                error: error.message,
+                error: (0, safe_error_message_1.safeErrorMessage)(error),
             };
         }
     }
@@ -579,8 +633,8 @@ let AssetMappingService = class AssetMappingService {
             m.mapping_id,
             m.asset_stocks_unique_id AS host_serial_id,
             ass_host.system_code AS host_system_code,
-            COALESCE(ass_host.asset_serial_title, a_host.asset_title) AS host_name,
-            COALESCE(serial.asset_serial_title, a_sw.asset_title, 'Software') AS software_name,
+            COALESCE(NULLIF(TRIM(ass_host.asset_serial_title), ''), a_host.asset_title) AS host_name,
+            COALESCE(NULLIF(TRIM(serial.asset_serial_title), ''), a_sw.asset_title, 'Software') AS software_name,
             u_host.first_name AS host_user_first_name,
             u_host.last_name AS host_user_last_name,
             b_host.branch_name AS host_branch_name
@@ -686,8 +740,8 @@ let AssetMappingService = class AssetMappingService {
             m.mapping_id,
             m.asset_stocks_unique_id AS host_serial_id,
             ass_host.system_code AS host_system_code,
-            COALESCE(ass_host.asset_serial_title, a_host.asset_title, 'Host Server') AS host_name,
-            COALESCE(serial.asset_serial_title, a_vm.asset_title, 'Virtual Machine') AS vm_name
+            COALESCE(NULLIF(TRIM(ass_host.asset_serial_title), ''), a_host.asset_title, 'Host Server') AS host_name,
+            COALESCE(NULLIF(TRIM(serial.asset_serial_title), ''), a_vm.asset_title, 'Virtual Machine') AS vm_name
           FROM ${schema}.asset_mapping m
           JOIN ${schema}.asset_stock_serials serial ON serial.asset_stocks_unique_id = $1
           LEFT JOIN ${schema}.assets a_vm ON a_vm.asset_id = serial.asset_id
@@ -729,8 +783,8 @@ let AssetMappingService = class AssetMappingService {
             m.mapping_id,
             m.asset_stocks_unique_id AS host_serial_id,
             ass_host.system_code AS host_system_code,
-            COALESCE(ass_host.asset_serial_title, a_host.asset_title, 'Host Device') AS host_name,
-            COALESCE(serial.asset_serial_title, a_p.asset_title, 'Peripheral') AS peripheral_name
+            COALESCE(NULLIF(TRIM(ass_host.asset_serial_title), ''), a_host.asset_title, 'Host Device') AS host_name,
+            COALESCE(NULLIF(TRIM(serial.asset_serial_title), ''), a_p.asset_title, 'Peripheral') AS peripheral_name
           FROM ${schema}.asset_mapping m
           JOIN ${schema}.asset_stock_serials serial ON serial.asset_stocks_unique_id = $1
           LEFT JOIN ${schema}.assets a_p ON a_p.asset_id = serial.asset_id
@@ -1115,8 +1169,8 @@ let AssetMappingService = class AssetMappingService {
             m.mapping_id,
             m.asset_stocks_unique_id AS host_serial_id,
             ass_host.system_code AS host_system_code,
-            COALESCE(ass_host.asset_serial_title, a_host.asset_title) AS host_name,
-            COALESCE(serial.asset_serial_title, a_sw.asset_title, 'Software') AS software_name,
+            COALESCE(NULLIF(TRIM(ass_host.asset_serial_title), ''), a_host.asset_title) AS host_name,
+            COALESCE(NULLIF(TRIM(serial.asset_serial_title), ''), a_sw.asset_title, 'Software') AS software_name,
             u_host.first_name AS host_user_first_name,
             u_host.last_name AS host_user_last_name,
             b_host.branch_name AS host_branch_name
@@ -1222,8 +1276,8 @@ let AssetMappingService = class AssetMappingService {
             m.mapping_id,
             m.asset_stocks_unique_id AS host_serial_id,
             ass_host.system_code AS host_system_code,
-            COALESCE(ass_host.asset_serial_title, a_host.asset_title, 'Host Server') AS host_name,
-            COALESCE(serial.asset_serial_title, a_vm.asset_title, 'Virtual Machine') AS vm_name
+            COALESCE(NULLIF(TRIM(ass_host.asset_serial_title), ''), a_host.asset_title, 'Host Server') AS host_name,
+            COALESCE(NULLIF(TRIM(serial.asset_serial_title), ''), a_vm.asset_title, 'Virtual Machine') AS vm_name
           FROM ${schema}.asset_mapping m
           JOIN ${schema}.asset_stock_serials serial ON serial.asset_stocks_unique_id = $1
           LEFT JOIN ${schema}.assets a_vm ON a_vm.asset_id = serial.asset_id
@@ -1241,8 +1295,8 @@ let AssetMappingService = class AssetMappingService {
             m.mapping_id,
             m.asset_stocks_unique_id AS host_serial_id,
             ass_host.system_code AS host_system_code,
-            COALESCE(ass_host.asset_serial_title, a_host.asset_title, 'Host Device') AS host_name,
-            COALESCE(serial.asset_serial_title, a_p.asset_title, 'Peripheral') AS peripheral_name
+            COALESCE(NULLIF(TRIM(ass_host.asset_serial_title), ''), a_host.asset_title, 'Host Device') AS host_name,
+            COALESCE(NULLIF(TRIM(serial.asset_serial_title), ''), a_p.asset_title, 'Peripheral') AS peripheral_name
           FROM ${schema}.asset_mapping m
           JOIN ${schema}.asset_stock_serials serial ON serial.asset_stocks_unique_id = $1
           LEFT JOIN ${schema}.assets a_p ON a_p.asset_id = serial.asset_id
@@ -1295,6 +1349,24 @@ let AssetMappingService = class AssetMappingService {
                     },
                 });
                 if (!existingMapping) {
+                    const custody = {
+                        asset_stocks_unique_id: serialId,
+                        is_active: 1,
+                        is_deleted: 0,
+                    };
+                    const custodyCount = await queryRunner.manager.count(asset_mapping_entity_1.AssetMappingRepository, {
+                        where: [
+                            { ...custody, relation_type: OPERATIONAL_RELATION_TYPE },
+                            { ...custody, relation_type: (0, typeorm_2.IsNull)() },
+                        ],
+                    });
+                    if (!custodyCount) {
+                        reassignSkipped.push({
+                            asset_stocks_unique_id: serialId,
+                            reason: 'Asset is not currently assigned, so it cannot be reassigned',
+                        });
+                        continue;
+                    }
                     throw new common_1.BadRequestException(`Active mapping ${mappingId} not found`);
                 }
                 let targetName = null;
@@ -1689,7 +1761,7 @@ let AssetMappingService = class AssetMappingService {
             ass.current_status_id,
             ass.working_status_type_id,
             ass.system_code,
-            COALESCE(ass.asset_serial_title, a.asset_title, 'Peripheral #' || (CASE WHEN m.target_id = $1 THEN m.asset_stocks_unique_id ELSE m.target_id END)::text) AS peripheral_name
+            COALESCE(NULLIF(TRIM(ass.asset_serial_title), ''), a.asset_title, 'Peripheral #' || (CASE WHEN m.target_id = $1 THEN m.asset_stocks_unique_id ELSE m.target_id END)::text) AS peripheral_name
           FROM ${schema}.asset_mapping m
           JOIN ${schema}.asset_stock_serials ass ON ass.asset_stocks_unique_id = (CASE WHEN m.target_id = $1 THEN m.asset_stocks_unique_id ELSE m.target_id END)
           LEFT JOIN ${schema}.assets a ON a.asset_id = ass.asset_id
@@ -2081,8 +2153,11 @@ let AssetMappingService = class AssetMappingService {
             skipped: returnSkipped.slice(0, 200),
         };
     }
-    async getAssignmentLogsBySerial(serialId) {
+    async getAssignmentLogsBySerial(serialId, branchIds = []) {
         console.log('getAssignmentLogsBySerial');
+        if (!(await this.isSerialInBranch(serialId, branchIds))) {
+            return [];
+        }
         const query = this.assignmentEventRepository
             .createQueryBuilder('event')
             .leftJoinAndSelect('event.performed_by_user', 'performedBy')
@@ -2343,7 +2418,7 @@ let AssetMappingService = class AssetMappingService {
         COALESCE(mc.main_category_name, '') AS main_category_name,
         a.asset_sub_category_id AS sub_category_id,
         COALESCE(sc.sub_category_name, '') AS sub_category_name,
-        COALESCE(ass.asset_serial_title, a.asset_title, 'Asset #' || ass.asset_stocks_unique_id::text) AS asset_name,
+        COALESCE(NULLIF(TRIM(ass.asset_serial_title), ''), a.asset_title, 'Asset #' || ass.asset_stocks_unique_id::text) AS asset_name,
         ass.current_status_id,
         ass.working_status_type_id,
         ass.system_code
@@ -2648,7 +2723,7 @@ let AssetMappingService = class AssetMappingService {
         SELECT 
           m.mapping_id, 
           (CASE WHEN m.target_id = $1 THEN m.asset_stocks_unique_id ELSE m.target_id END) AS host_serial_id,
-          COALESCE(ass.asset_serial_title, a.asset_title, 'Host Asset #' || (CASE WHEN m.target_id = $1 THEN m.asset_stocks_unique_id ELSE m.target_id END)::text) AS host_name,
+          COALESCE(NULLIF(TRIM(ass.asset_serial_title), ''), a.asset_title, 'Host Asset #' || (CASE WHEN m.target_id = $1 THEN m.asset_stocks_unique_id ELSE m.target_id END)::text) AS host_name,
           ass.system_code AS host_code
         FROM ${schema}.asset_mapping m
         LEFT JOIN ${schema}.asset_stock_serials ass ON ass.asset_stocks_unique_id = (CASE WHEN m.target_id = $1 THEN m.asset_stocks_unique_id ELSE m.target_id END)
@@ -2684,7 +2759,7 @@ let AssetMappingService = class AssetMappingService {
           SELECT 
             m.mapping_id, 
             (CASE WHEN m.target_id = $1 THEN m.asset_stocks_unique_id ELSE m.target_id END) AS host_serial_id,
-            COALESCE(ass.asset_serial_title, a.asset_title, 'Host Asset #' || (CASE WHEN m.target_id = $1 THEN m.asset_stocks_unique_id ELSE m.target_id END)::text) AS host_name,
+            COALESCE(NULLIF(TRIM(ass.asset_serial_title), ''), a.asset_title, 'Host Asset #' || (CASE WHEN m.target_id = $1 THEN m.asset_stocks_unique_id ELSE m.target_id END)::text) AS host_name,
             ass.system_code AS host_code
           FROM ${schema}.asset_mapping m
           LEFT JOIN ${schema}.asset_stock_serials ass ON ass.asset_stocks_unique_id = (CASE WHEN m.target_id = $1 THEN m.asset_stocks_unique_id ELSE m.target_id END)
@@ -2847,7 +2922,7 @@ let AssetMappingService = class AssetMappingService {
         SELECT 
           m.mapping_id, 
           (CASE WHEN m.target_id = $1 THEN m.asset_stocks_unique_id ELSE m.target_id END) AS host_serial_id,
-          COALESCE(ass.asset_serial_title, a.asset_title, 'Host Asset #' || (CASE WHEN m.target_id = $1 THEN m.asset_stocks_unique_id ELSE m.target_id END)::text) AS host_name,
+          COALESCE(NULLIF(TRIM(ass.asset_serial_title), ''), a.asset_title, 'Host Asset #' || (CASE WHEN m.target_id = $1 THEN m.asset_stocks_unique_id ELSE m.target_id END)::text) AS host_name,
           ass.system_code AS host_code
         FROM ${schema}.asset_mapping m
         LEFT JOIN ${schema}.asset_stock_serials ass ON ass.asset_stocks_unique_id = (CASE WHEN m.target_id = $1 THEN m.asset_stocks_unique_id ELSE m.target_id END)
@@ -3334,9 +3409,12 @@ let AssetMappingService = class AssetMappingService {
             governance_rule: firstResult.governance_rule,
         };
     }
-    async getAssetRelationships(serialId, schema) {
+    async getAssetRelationships(serialId, schema, branchIds = []) {
         if (!serialId || isNaN(Number(serialId))) {
             throw new common_1.BadRequestException('Invalid serial ID provided.');
+        }
+        if (!(await this.isSerialInBranch(serialId, branchIds))) {
+            return [];
         }
         const query = `
       SELECT 
@@ -3358,7 +3436,7 @@ let AssetMappingService = class AssetMappingService {
         m.assigned_from_date,
         m.description,
         m.metadata,
-        COALESCE(ass.asset_serial_title, a.asset_title, 'Asset #' || m.target_id::text) AS connected_asset_name,
+        COALESCE(NULLIF(TRIM(ass.asset_serial_title), ''), a.asset_title, 'Asset #' || m.target_id::text) AS connected_asset_name,
         COALESCE(NULLIF(ass.stock_serials, ''), ass.system_code, '') AS connected_serial_number,
         ass.system_code AS connected_system_code,
         COALESCE(sc.sub_category_name, '') AS connected_sub_category,
@@ -3398,7 +3476,7 @@ let AssetMappingService = class AssetMappingService {
         m.assigned_from_date,
         m.description,
         m.metadata,
-        COALESCE(ass.asset_serial_title, a.asset_title, 'Asset #' || m.asset_stocks_unique_id::text) AS connected_asset_name,
+        COALESCE(NULLIF(TRIM(ass.asset_serial_title), ''), a.asset_title, 'Asset #' || m.asset_stocks_unique_id::text) AS connected_asset_name,
         COALESCE(NULLIF(ass.stock_serials, ''), ass.system_code, '') AS connected_serial_number,
         ass.system_code AS connected_system_code,
         COALESCE(sc.sub_category_name, '') AS connected_sub_category,
@@ -3443,16 +3521,19 @@ let AssetMappingService = class AssetMappingService {
             created_at: r.created_at,
         }));
     }
-    async getRelationshipTabSummary(serialId, schema) {
+    async getRelationshipTabSummary(serialId, schema, branchIds = []) {
         if (!serialId || isNaN(Number(serialId))) {
             throw new common_1.BadRequestException('Invalid serial ID provided.');
+        }
+        if (!(await this.isSerialInBranch(serialId, branchIds))) {
+            throw new common_1.NotFoundException(`Asset ${serialId} not found in your branch access`);
         }
         const assetRows = await this.dataSource.query(`
       SELECT 
         ass.asset_stocks_unique_id,
         ass.asset_id,
         COALESCE(ass.asset_item_id, a.asset_item_id) AS item_id,
-        COALESCE(ass.asset_serial_title, a.asset_title, 'Asset #' || ass.asset_stocks_unique_id::text) AS asset_name,
+        COALESCE(NULLIF(TRIM(ass.asset_serial_title), ''), a.asset_title, 'Asset #' || ass.asset_stocks_unique_id::text) AS asset_name,
         a.asset_main_category_id AS main_category_id,
         COALESCE(mc.main_category_name, '') AS main_category_name,
         a.asset_sub_category_id AS sub_category_id,
@@ -3758,7 +3839,7 @@ let AssetMappingService = class AssetMappingService {
             available_relations: effectiveRelations,
         };
     }
-    async getEligibleTargetAssets(queryDto, schema) {
+    async getEligibleTargetAssets(queryDto, schema, branchIds = []) {
         const { source_serial_id, relation_type, search, limit = 20, page = 1 } = queryDto;
         const offset = (Math.max(1, page) - 1) * limit;
         const sourceMeta = await this.getAssetHierarchyBySerialId(source_serial_id, schema);
@@ -3987,9 +4068,21 @@ let AssetMappingService = class AssetMappingService {
         )
       `;
         }
+        let branchClause = '';
+        if (branchIds?.length) {
+            queryParams.push(branchIds);
+            branchClause = `
+        AND ass.asset_stocks_unique_id IN (
+          SELECT s_br.asset_stocks_unique_id
+          FROM ${schema}.asset_stock_serials s_br
+          JOIN ${schema}.asset_procurement_items api_br ON api_br.procurement_item_id = s_br.procurement_item_id
+          JOIN ${schema}.location_branch_mapping lbm_br ON lbm_br.location_mapping_id = api_br.location_id
+          WHERE lbm_br.branch_id = ANY($${queryParams.length})
+        )`;
+        }
         const baseWhere = `
       WHERE ass.is_deleted = 0
-        AND ass.current_status_id <> 3
+        AND ass.current_status_id <> 3${branchClause}
         AND (ass.working_status_type_id IS NULL OR ass.working_status_type_id NOT IN (12, 13, 14))
         AND ass.asset_stocks_unique_id <> $1
         AND ass.asset_stocks_unique_id NOT IN (
@@ -4023,7 +4116,7 @@ let AssetMappingService = class AssetMappingService {
       SELECT 
         ass.asset_stocks_unique_id,
         ass.asset_id,
-        COALESCE(ass.asset_serial_title, a.asset_title, 'Asset #' || ass.asset_stocks_unique_id::text) AS asset_name,
+        COALESCE(NULLIF(TRIM(ass.asset_serial_title), ''), a.asset_title, 'Asset #' || ass.asset_stocks_unique_id::text) AS asset_name,
         COALESCE(ass.stock_serials, ass.system_code, '') AS serial_number,
         ass.system_code,
         a.asset_main_category_id AS main_category_id,
@@ -4130,6 +4223,8 @@ let AssetMappingService = class AssetMappingService {
             WHERE asset_stocks_unique_id = $1;
             `, [swSerialId, userId]);
                 }
+                const hostSerialId = swSerialId === sourceSerialId ? targetSerialId : sourceSerialId;
+                await this.resetHostStatusIfUnassigned(schema, hostSerialId, userId);
             }
         }
         if (row.relation_type === 'REL-010') {
@@ -4200,6 +4295,7 @@ let AssetMappingService = class AssetMappingService {
             AND impacted_by_serial_id = $3;
           `, [userId, vmSerialId, hostServerSerialId]);
             }
+            await this.resetHostStatusIfUnassigned(schema, hostServerSerialId, userId);
         }
         if (row.relation_type === 'REL-007') {
             const sourceSerialId = Number(row.asset_stocks_unique_id);
@@ -4216,21 +4312,21 @@ let AssetMappingService = class AssetMappingService {
             OR LOWER(TRIM(sc.sub_category_name)) LIKE '%peripheral%'
             OR LOWER(TRIM(sc.sub_category_name)) LIKE '%accessory%'
             OR ai.asset_item_id IN (8, 9, 11, 12)
-            OR LOWER(TRIM(COALESCE(ass.asset_serial_title, a.asset_title, ''))) LIKE '%mouse%'
-            OR LOWER(TRIM(COALESCE(ass.asset_serial_title, a.asset_title, ''))) LIKE '%keyboard%'
-            OR LOWER(TRIM(COALESCE(ass.asset_serial_title, a.asset_title, ''))) LIKE '%monitor%'
-            OR LOWER(TRIM(COALESCE(ass.asset_serial_title, a.asset_title, ''))) LIKE '%dock%'
-            OR LOWER(TRIM(COALESCE(ass.asset_serial_title, a.asset_title, ''))) LIKE '%scanner%'
-            OR LOWER(TRIM(COALESCE(ass.asset_serial_title, a.asset_title, ''))) LIKE '%printer%'
-            OR LOWER(TRIM(COALESCE(ass.asset_serial_title, a.asset_title, ''))) LIKE '%cable%'
-            OR LOWER(TRIM(COALESCE(ass.asset_serial_title, a.asset_title, ''))) LIKE '%adapter%'
-            OR LOWER(TRIM(COALESCE(ass.asset_serial_title, a.asset_title, ''))) LIKE '%connector%'
-            OR LOWER(TRIM(COALESCE(ass.asset_serial_title, a.asset_title, ''))) LIKE '%headphone%'
-            OR LOWER(TRIM(COALESCE(ass.asset_serial_title, a.asset_title, ''))) LIKE '%headset%'
-            OR LOWER(TRIM(COALESCE(ass.asset_serial_title, a.asset_title, ''))) LIKE '%webcam%'
-            OR LOWER(TRIM(COALESCE(ass.asset_serial_title, a.asset_title, ''))) LIKE '%drive%'
-            OR LOWER(TRIM(COALESCE(ass.asset_serial_title, a.asset_title, ''))) LIKE '%dongle%'
-            OR LOWER(TRIM(COALESCE(ass.asset_serial_title, a.asset_title, ''))) LIKE '%ups%'
+            OR LOWER(TRIM(COALESCE(NULLIF(TRIM(ass.asset_serial_title), ''), a.asset_title, ''))) LIKE '%mouse%'
+            OR LOWER(TRIM(COALESCE(NULLIF(TRIM(ass.asset_serial_title), ''), a.asset_title, ''))) LIKE '%keyboard%'
+            OR LOWER(TRIM(COALESCE(NULLIF(TRIM(ass.asset_serial_title), ''), a.asset_title, ''))) LIKE '%monitor%'
+            OR LOWER(TRIM(COALESCE(NULLIF(TRIM(ass.asset_serial_title), ''), a.asset_title, ''))) LIKE '%dock%'
+            OR LOWER(TRIM(COALESCE(NULLIF(TRIM(ass.asset_serial_title), ''), a.asset_title, ''))) LIKE '%scanner%'
+            OR LOWER(TRIM(COALESCE(NULLIF(TRIM(ass.asset_serial_title), ''), a.asset_title, ''))) LIKE '%printer%'
+            OR LOWER(TRIM(COALESCE(NULLIF(TRIM(ass.asset_serial_title), ''), a.asset_title, ''))) LIKE '%cable%'
+            OR LOWER(TRIM(COALESCE(NULLIF(TRIM(ass.asset_serial_title), ''), a.asset_title, ''))) LIKE '%adapter%'
+            OR LOWER(TRIM(COALESCE(NULLIF(TRIM(ass.asset_serial_title), ''), a.asset_title, ''))) LIKE '%connector%'
+            OR LOWER(TRIM(COALESCE(NULLIF(TRIM(ass.asset_serial_title), ''), a.asset_title, ''))) LIKE '%headphone%'
+            OR LOWER(TRIM(COALESCE(NULLIF(TRIM(ass.asset_serial_title), ''), a.asset_title, ''))) LIKE '%headset%'
+            OR LOWER(TRIM(COALESCE(NULLIF(TRIM(ass.asset_serial_title), ''), a.asset_title, ''))) LIKE '%webcam%'
+            OR LOWER(TRIM(COALESCE(NULLIF(TRIM(ass.asset_serial_title), ''), a.asset_title, ''))) LIKE '%drive%'
+            OR LOWER(TRIM(COALESCE(NULLIF(TRIM(ass.asset_serial_title), ''), a.asset_title, ''))) LIKE '%dongle%'
+            OR LOWER(TRIM(COALESCE(NULLIF(TRIM(ass.asset_serial_title), ''), a.asset_title, ''))) LIKE '%ups%'
           )
         LIMIT 1;
         `, [sourceSerialId, targetSerialId]);
@@ -4284,6 +4380,8 @@ let AssetMappingService = class AssetMappingService {
                     peripheralSerialId,
                 ]);
             }
+            const hostDeviceSerialId = peripheralSerialId === targetSerialId ? sourceSerialId : targetSerialId;
+            await this.resetHostStatusIfUnassigned(schema, hostDeviceSerialId, userId);
         }
         try {
             const sourceSerialId = Number(row.asset_stocks_unique_id);
@@ -4479,7 +4577,14 @@ let AssetMappingService = class AssetMappingService {
         const limit = Math.min(Math.max(Number(dto.pagination?.limit || 10), 1), 100);
         const search = dto.search || [];
         const filters = dto.filters || [];
-        const sorts = dto.sort || [];
+        const GOVERNANCE_SORT_ALIASES = {
+            source_scope: 'source_scope_sort',
+            target_scope: 'target_scope_sort',
+            relation_type: 'relation_type_sort',
+        };
+        const sorts = (dto.sort || []).map((s) => GOVERNANCE_SORT_ALIASES[s?.column]
+            ? { ...s, column: GOVERNANCE_SORT_ALIASES[s.column] }
+            : s);
         const cursor = typeof d.cursor === 'string' ? d.cursor : null;
         const direction = d.direction === 'prev' ? 'prev' : 'next';
         const jumpToLast = d.jumpToLast === true || dto.isLastPageMode === true;
@@ -4523,6 +4628,9 @@ let AssetMappingService = class AssetMappingService {
             'g.created_at AS created_at',
             `COALESCE(NULLIF(concat_ws(' > ', smc.main_category_name, ssc.sub_category_name, si.asset_item_name), ''), 'Any / All') AS source_scope`,
             `COALESCE(NULLIF(concat_ws(' > ', g.target_entity_type, tmc.main_category_name, tsc.sub_category_name, ti.asset_item_name), ''), 'Any / All') AS target_scope`,
+            `COALESCE(NULLIF(concat_ws(' > ', NULLIF(smc.main_category_name, ''), NULLIF(ssc.sub_category_name, ''), NULLIF(si.asset_item_name, '')), ''), 'Any / All') AS source_scope_sort`,
+            `concat_ws(' · ', g.target_entity_type::text, COALESCE(NULLIF(concat_ws(' > ', NULLIF(tmc.main_category_name, ''), NULLIF(tsc.sub_category_name, ''), NULLIF(ti.asset_item_name, '')), ''), 'Any / All')) AS target_scope_sort`,
+            'COALESCE(rt.forward_label, g.relation_type) AS relation_type_sort',
         ]);
         search.forEach((term, i) => {
             const values = term.values || [];
@@ -4558,10 +4666,13 @@ let AssetMappingService = class AssetMappingService {
             governance_id: 'g.governance_id',
             rule_name: 'g.rule_name',
             relation_type: 'g.relation_type',
+            relation_type_sort: 'COALESCE(rt.forward_label, g.relation_type)',
             is_allowed: 'g.is_allowed',
             is_default: 'g.is_default',
             is_active: 'g.is_active',
             created_at: 'g.created_at',
+            source_scope_sort: `COALESCE(NULLIF(concat_ws(' > ', NULLIF(smc.main_category_name, ''), NULLIF(ssc.sub_category_name, ''), NULLIF(si.asset_item_name, '')), ''), 'Any / All')`,
+            target_scope_sort: `concat_ws(' · ', g.target_entity_type::text, COALESCE(NULLIF(concat_ws(' > ', NULLIF(tmc.main_category_name, ''), NULLIF(tsc.sub_category_name, ''), NULLIF(ti.asset_item_name, '')), ''), 'Any / All'))`,
         };
         const idColumn = 'governance_id';
         const idDbColumn = 'g.governance_id';
@@ -4569,17 +4680,20 @@ let AssetMappingService = class AssetMappingService {
         const countKey = `governance-rules-count:${schema}:${JSON.stringify({ search, filters })}`;
         const total = await (0, keyset_pagination_1.getCachedCount)(this.redisService, countKey, async () => Number((await qb.clone().select('COUNT(DISTINCT g.governance_id)', 'total').getRawOne())?.total || 0), 60, knownTotal);
         const totalPages = Math.max(1, Math.ceil(total / limit));
+        const timestampSort = (sorts[0]?.column && sortMap[sorts[0].column]
+            ? sorts[0].column
+            : defaultSort.column) === 'created_at';
         let plan;
         if (jumpToLast) {
-            plan = (0, keyset_pagination_1.buildKeyset)({ qb, columnMap: sortMap, sort: sorts, defaultSort, idColumn, idDbColumn, cursor: null, direction: 'next' });
+            plan = (0, keyset_pagination_1.buildKeyset)({ qb, columnMap: sortMap, sort: sorts, defaultSort, idColumn, idDbColumn, timestampSort, cursor: null, direction: 'next' });
             (0, keyset_pagination_1.applyOffsetRaw)(qb, totalPages, limit);
         }
         else if (pageNumber && pageNumber > 1) {
-            plan = (0, keyset_pagination_1.buildKeyset)({ qb, columnMap: sortMap, sort: sorts, defaultSort, idColumn, idDbColumn, cursor: null, direction: 'next' });
+            plan = (0, keyset_pagination_1.buildKeyset)({ qb, columnMap: sortMap, sort: sorts, defaultSort, idColumn, idDbColumn, timestampSort, cursor: null, direction: 'next' });
             (0, keyset_pagination_1.applyOffsetRaw)(qb, pageNumber, limit);
         }
         else {
-            plan = (0, keyset_pagination_1.buildKeyset)({ qb, columnMap: sortMap, sort: sorts, defaultSort, idColumn, idDbColumn, cursor, direction });
+            plan = (0, keyset_pagination_1.buildKeyset)({ qb, columnMap: sortMap, sort: sorts, defaultSort, idColumn, idDbColumn, timestampSort, cursor, direction });
         }
         const rows = usingOffset ? await qb.getRawMany() : await qb.limit(limit + 1).getRawMany();
         let page;
@@ -4600,7 +4714,7 @@ let AssetMappingService = class AssetMappingService {
         return {
             success: true,
             message: page.data.length ? 'Governance rules fetched successfully' : 'No governance rules found',
-            data: page.data,
+            data: page.data.map(({ source_scope_sort, target_scope_sort, relation_type_sort, ...row }) => row),
             meta: (0, keyset_pagination_1.buildListMeta)({ page, limit, total, currentPage }),
         };
     }

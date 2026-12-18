@@ -10,6 +10,7 @@ interface CursorPayload {
 }
 export declare function encodeCursor(payload: CursorPayload | null): string | null;
 export declare function decodeCursor(token?: string | null): CursorPayload | null;
+export declare function statusSortOrder(expr: string, order: SortDir): SortDir;
 export interface KeysetOptions {
     qb: SelectQueryBuilder<any>;
     columnMap: Record<string, string>;

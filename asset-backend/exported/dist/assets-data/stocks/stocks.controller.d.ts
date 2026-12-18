@@ -1,6 +1,7 @@
 import { HttpStatus } from '@nestjs/common';
 import { CreateStockDto } from './dto/create-stock.dto';
 import { StocksService } from './stocks.service';
+import { PolicyBuilderService } from 'src/organizational-profile/policy-builder.service';
 import { Request, Response } from 'express';
 import { AssetMappingService } from 'src/asset-mapping/asset-mapping.service';
 import { ListViewDto } from 'src/common/listviewDTO/list-view.dto';
@@ -13,7 +14,8 @@ export declare class StocksController {
     private readonly assetMappingService;
     private readonly redisService;
     private readonly stockSummaryRefresh;
-    constructor(stockService: StocksService, assetMappingService: AssetMappingService, redisService: RedisService, stockSummaryRefresh: StockSummaryRefreshService);
+    private readonly policyBuilder;
+    constructor(stockService: StocksService, assetMappingService: AssetMappingService, redisService: RedisService, stockSummaryRefresh: StockSummaryRefreshService, policyBuilder: PolicyBuilderService);
     createStocks(files: Express.Multer.File[], createStockDto: CreateStockDto, req: Request): Promise<{
         message: string;
         asset_id: number;
@@ -49,7 +51,7 @@ export declare class StocksController {
             page: number;
             limit: number;
             total: number;
-            scope: "all" | "blocked" | "eligible";
+            scope: "blocked" | "all" | "eligible";
             rows: any[];
             totalPages?: undefined;
         };
@@ -76,7 +78,7 @@ export declare class StocksController {
         rows: {
             page: number;
             limit: number;
-            scope: "all" | "blocked" | "eligible";
+            scope: "blocked" | "all" | "eligible";
             total: number;
             totalPages: number;
             rows: {
@@ -172,7 +174,7 @@ export declare class StocksController {
         };
     } | {
         success: boolean;
-        message: any;
+        message: string;
     }>;
     selectionResolveIds(body: any, req: any): Promise<{
         success: boolean;
@@ -192,7 +194,7 @@ export declare class StocksController {
             page: number;
             limit: number;
             total: number;
-            scope: "all" | "blocked" | "eligible";
+            scope: "blocked" | "all" | "eligible";
             rows: any[];
             totalPages?: undefined;
         };
@@ -219,7 +221,7 @@ export declare class StocksController {
         rows: {
             page: number;
             limit: number;
-            scope: "all" | "blocked" | "eligible";
+            scope: "blocked" | "all" | "eligible";
             total: number;
             totalPages: number;
             rows: {
@@ -342,12 +344,12 @@ export declare class StocksController {
     } | {
         success: boolean;
         message: string;
-        error: any;
+        error: string;
     }>;
     exportStocks(res: Response, dto: ListViewDtoForExcleExport, req: any): Promise<{
         success: boolean;
         message: string;
-        error: any;
+        error: string;
     }>;
     exportSoftwares(res: Response, dto: ListViewDtoForExcleExport, req: any): Promise<Response<any, Record<string, any>>>;
     exportSoftwareProcurementExcel(res: Response, dto: any, req: any): Promise<void>;
@@ -390,7 +392,7 @@ export declare class StocksController {
     } | {
         success: boolean;
         message: string;
-        error: any;
+        error: string;
         data?: undefined;
     }>;
     exportAssetItemDetailsExcel(res: Response, dto: any, req: any): Promise<void>;
@@ -413,7 +415,7 @@ export declare class StocksController {
     } | {
         success: boolean;
         message: string;
-        error: any;
+        error: string;
         data?: undefined;
     }>;
     getSoftwareDetailsByProcurement(dto: any, req: any): Promise<{
@@ -435,7 +437,7 @@ export declare class StocksController {
     } | {
         success: boolean;
         message: string;
-        error: any;
+        error: string;
         data?: undefined;
     }>;
     exportSoftwareProcurement(res: Response, dto: any, req: any): Promise<void>;
@@ -450,7 +452,7 @@ export declare class StocksController {
         data: {
             success: boolean;
             message: string;
-            data: any[];
+            data: any;
             meta: {
                 total: number;
                 totalPages: number;
@@ -469,7 +471,7 @@ export declare class StocksController {
     } | {
         success: boolean;
         message: string;
-        error: any;
+        error: string;
         data?: undefined;
     }>;
     uploadAssetImage(file: Express.Multer.File, serial_id: number, res: Response, req: Request): Promise<Response<any, Record<string, any>>>;
@@ -484,7 +486,7 @@ export declare class StocksController {
     cancelRenewal(body: {
         procurement_id: number;
     }, req: any, res: Response): Promise<Response<any, Record<string, any>>>;
-    getDetailsByProcurement(procurement_id: number, asset_item_id: number): Promise<{
+    getDetailsByProcurement(procurement_id: number, asset_item_id: number, req: any): Promise<{
         status: boolean;
         message: string;
         data: {
@@ -591,10 +593,10 @@ export declare class StocksController {
         };
     } | {
         status: boolean;
-        message: any;
+        message: string;
         data?: undefined;
     }>;
-    getProcurementHistory(asset_item_id: number, procurement_id?: number): Promise<{
+    getProcurementHistory(asset_item_id: number, procurement_id: number, req: any): Promise<{
         status: boolean;
         message: string;
         data: {
@@ -650,7 +652,7 @@ export declare class StocksController {
     } | {
         success: boolean;
         message: string;
-        error: any;
+        error: string;
         data?: undefined;
     }>;
     updateStockBill(files: Express.Multer.File[], body: any, req: any): Promise<{
@@ -672,7 +674,7 @@ export declare class StocksController {
         data: {
             documents: {
                 name: string;
-                path: string;
+                path: any;
                 size: number;
                 type: string;
                 uploadedDate: Date;

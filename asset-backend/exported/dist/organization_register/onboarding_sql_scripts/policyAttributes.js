@@ -48,43 +48,52 @@ let PolicyAttributesScript = class PolicyAttributesScript {
   `);
     }
     async insertDefaultPolicyAttributes(schemaName) {
-        await this.dataSource.query(`
+        const EXPECTED_POLICY_ATTRIBUTES = 66;
+        const insertedPolicy = await this.dataSource.query(`
     INSERT INTO ${schemaName}.policy_attributes
       (special_permission_master_id, role_id)
-    VALUES
-      -- ROLE 1
-      (2,1),(4,1),(5,1),(6,1),(7,1),
-      (8,1),(9,1),(10,1),(11,1),(12,1),
-      (13,1),(14,1),(15,1),(16,1),(17,1),
-      (18,1),(19,1),(20,1),(21,1),
-      (22,1),(23,1),(24,1),(25,1),(26,1),(27,1),
-      (28,1),(29,1),(30,1),(31,1),
-
-      -- ROLE 2
-      (1,2),(2,2),(4,2),(5,2),(6,2),
-      (7,2),(8,2),(9,2),(10,2),(11,2),
-      (12,2),(13,2),(14,2),(15,2),(16,2), 
-      (17,2),(18,2),(19,2),(20,2),
-      (21,2),
-      (22,2),(23,2),(24,2),(25,2),(26,2),
-     
-
-      -- ROLE 3 
-      (1,3),(2,3),(4,3),(5,3),(18,3),(9,3),(10,3),(11,3),(16,3),
-      (21,3),
-      (22,3),(23,3),(24,3),(25,3),(26,3),
-
-      -- USER
-      (3,4)
-
-    ON CONFLICT (role_id, special_permission_master_id) DO NOTHING;
+    SELECT spm.id, v.role_id
+      FROM (VALUES
+        ('ALL_ASSET', 'ALL_ASSET_MAIN', 'custom_view', 1), ('ASSET_OPERATION', 'ASSIGN_ASSET', 'return_asset', 1), ('ASSET_OPERATION', 'ASSIGN_ASSET', 'reassign_asset', 1),
+        ('ITEM_SETTINGS', 'ITEMS', 'show_tree_view', 1), ('ASSET_OPERATION', 'STOCK', 'move_to_inventory', 1), ('ASSET_OPERATION', 'MAINTENANCE', 'schedule_maintenance', 1),
+        ('ASSET_OPERATION', 'MAINTENANCE', 'initiate_maintenance', 1), ('ASSET_OPERATION', 'MAINTENANCE', 'update_maintenance_status', 1), ('SINGLE_ASSET_VIEW', 'ASSET_SPECIFICATION', 'image_edit', 1),
+        ('SINGLE_ASSET_VIEW', 'ASSET_BILLING', 'upload_document', 1), ('ASSET_OPERATION', 'SCRAP', 'mark_for_scrap', 1), ('ASSET_OPERATION', 'SCRAP', 'add_to_scrap', 1),
+        ('ASSET_OPERATION', 'LOCATION_TRANSFER', 'initiate_transfer', 1), ('ASSET_OPERATION', 'LOCATION_TRANSFER', 'complete_transfer', 1), ('ORG_SETTING', 'ORG_USER', 'reset_password', 1),
+        ('ORG_SETTING', 'ORG_USER', 'change_password', 1), ('ORG_SETTING', 'ORG_USER', 'logout_all_session', 1), ('ASSET_OPERATION', 'SUBSCRIPTION', 'mark_renewal', 1),
+        ('ASSET_OPERATION', 'SUBSCRIPTION', 'add_license', 1), ('ASSET_OPERATION', 'MANAGE_RENEWALS', 'review_renewal', 1), ('ASSET_OPERATION', 'MANAGE_RENEWALS', 'view_history', 1),
+        ('ASSET_OPERATION', 'MANAGE_RENEWALS', 'cancel_renewal', 1), ('ASSET_OPERATION', 'SUBSCRIPTION', 'stop_subscription', 1), ('POLICY', 'ALL_POLICIES', 'mark_all_acknowledged', 1),
+        ('POLICY', 'ALL_POLICIES', 'send_reminder', 1), ('ALL_ASSET', 'ALL_ASSET_MAIN', 'branch_wise_access', 2), ('ALL_ASSET', 'ALL_ASSET_MAIN', 'custom_view', 2),
+        ('ASSET_OPERATION', 'ASSIGN_ASSET', 'return_asset', 2), ('ASSET_OPERATION', 'ASSIGN_ASSET', 'reassign_asset', 2), ('ITEM_SETTINGS', 'ITEMS', 'show_tree_view', 2),
+        ('ASSET_OPERATION', 'STOCK', 'move_to_inventory', 2), ('ASSET_OPERATION', 'MAINTENANCE', 'schedule_maintenance', 2), ('ASSET_OPERATION', 'MAINTENANCE', 'initiate_maintenance', 2),
+        ('ASSET_OPERATION', 'MAINTENANCE', 'update_maintenance_status', 2), ('SINGLE_ASSET_VIEW', 'ASSET_SPECIFICATION', 'image_edit', 2), ('SINGLE_ASSET_VIEW', 'ASSET_BILLING', 'upload_document', 2),
+        ('ASSET_OPERATION', 'SCRAP', 'mark_for_scrap', 2), ('ASSET_OPERATION', 'SCRAP', 'add_to_scrap', 2), ('ASSET_OPERATION', 'LOCATION_TRANSFER', 'initiate_transfer', 2),
+        ('ASSET_OPERATION', 'LOCATION_TRANSFER', 'complete_transfer', 2), ('ORG_SETTING', 'ORG_USER', 'reset_password', 2), ('ORG_SETTING', 'ORG_USER', 'change_password', 2),
+        ('ORG_SETTING', 'ORG_USER', 'logout_all_session', 2), ('ASSET_OPERATION', 'SUBSCRIPTION', 'mark_renewal', 2), ('ASSET_OPERATION', 'SUBSCRIPTION', 'add_license', 2),
+        ('ASSET_OPERATION', 'MANAGE_RENEWALS', 'review_renewal', 2), ('ASSET_OPERATION', 'MANAGE_RENEWALS', 'view_history', 2), ('ASSET_OPERATION', 'MANAGE_RENEWALS', 'cancel_renewal', 2),
+        ('ASSET_OPERATION', 'SUBSCRIPTION', 'stop_subscription', 2), ('POLICY', 'ALL_POLICIES', 'mark_all_acknowledged', 2), ('ALL_ASSET', 'ALL_ASSET_MAIN', 'branch_wise_access', 3),
+        ('ALL_ASSET', 'ALL_ASSET_MAIN', 'custom_view', 3), ('ASSET_OPERATION', 'ASSIGN_ASSET', 'return_asset', 3), ('ASSET_OPERATION', 'ASSIGN_ASSET', 'reassign_asset', 3),
+        ('ORG_SETTING', 'ORG_USER', 'change_password', 3), ('ASSET_OPERATION', 'MAINTENANCE', 'initiate_maintenance', 3), ('ASSET_OPERATION', 'MAINTENANCE', 'update_maintenance_status', 3),
+        ('SINGLE_ASSET_VIEW', 'ASSET_SPECIFICATION', 'image_edit', 3), ('ASSET_OPERATION', 'LOCATION_TRANSFER', 'complete_transfer', 3), ('ASSET_OPERATION', 'SUBSCRIPTION', 'add_license', 3),
+        ('ASSET_OPERATION', 'MANAGE_RENEWALS', 'review_renewal', 3), ('ASSET_OPERATION', 'MANAGE_RENEWALS', 'view_history', 3), ('ASSET_OPERATION', 'MANAGE_RENEWALS', 'cancel_renewal', 3),
+        ('ASSET_OPERATION', 'SUBSCRIPTION', 'stop_subscription', 3), ('POLICY', 'ALL_POLICIES', 'mark_all_acknowledged', 3), ('ALL_ASSET', 'ALL_ASSET_MAIN', 'view_self_added_assets', 4)
+      ) AS v(module_code, submodule_code, attr_key, role_id)
+      JOIN ${schemaName}.modules m ON m.module_code = v.module_code
+      JOIN ${schemaName}.submodules sm ON sm.submodule_code = v.submodule_code
+      JOIN ${schemaName}.special_permissions_master spm
+        ON spm.module_id = m.id AND spm.submodule_id = sm.id AND spm.attr_key = v.attr_key
+    ON CONFLICT (role_id, special_permission_master_id) DO NOTHING
+    RETURNING 1
   `);
+        if (insertedPolicy.length !== EXPECTED_POLICY_ATTRIBUTES) {
+            throw new Error(`policy_attributes: expected ${EXPECTED_POLICY_ATTRIBUTES} rows, inserted ${insertedPolicy.length}`);
+        }
         await this.dataSource.query(`
     INSERT INTO ${schemaName}.policy_attributes (special_permission_master_id, role_id)
     SELECT spm.id, r.role_id
       FROM ${schemaName}.special_permissions_master spm
+      JOIN ${schemaName}.modules m ON m.id = spm.module_id
       CROSS JOIN (VALUES (1), (2)) AS r(role_id)
-     WHERE spm.module_id = 20
+     WHERE m.module_code = 'IT_BUDGET'
        AND spm.attr_key IN ('set_current_financial_year', 'close_financial_year', 'lock_financial_year')
     ON CONFLICT (role_id, special_permission_master_id) DO NOTHING;
   `);

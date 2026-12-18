@@ -30,6 +30,38 @@ let ReportsService = class ReportsService {
         this.specialPermissionRepo = specialPermissionRepo;
         this.policyAttrRepo = policyAttrRepo;
     }
+    async resolveTotal(rows, countColumn, pageSql, limitSql, params) {
+        if (rows.length > 0)
+            return Number(rows[0][countColumn]);
+        if (!limitSql || limitSql.endsWith('OFFSET 0'))
+            return 0;
+        const [counted] = await this.dataSource.query(`SELECT COUNT(*)::int AS total FROM (${pageSql.replace(limitSql, '')}
+      ) paged`, params);
+        return Number(counted?.total) || 0;
+    }
+    async branchSerialIds(schema, branchIds, includeDeleted = false) {
+        const rows = await this.dataSource.query(`
+      SELECT DISTINCT serial.asset_stocks_unique_id
+      FROM ${schema}.asset_stock_serials serial
+      LEFT JOIN ${schema}.location_branch_mapping loc
+        ON loc.location_mapping_id = serial.location_id
+       AND loc.is_deleted = 0
+      LEFT JOIN LATERAL (
+        SELECT am.target_type, am.target_id
+          FROM ${schema}.asset_mapping am
+         WHERE am.asset_stocks_unique_id = serial.asset_stocks_unique_id
+           AND am.is_deleted = 0 AND am.is_active = 1
+         ORDER BY am.mapping_id DESC
+         LIMIT 1
+      ) lm ON true
+      WHERE ${includeDeleted ? 'TRUE' : 'serial.is_deleted = 0'}
+        AND COALESCE(
+              CASE WHEN lm.target_type::text = 'BRANCH' THEN lm.target_id END,
+              loc.branch_id
+            ) = ANY($1::int[])
+      `, [branchIds]);
+        return rows.map((r) => r.asset_stocks_unique_id);
+    }
     resolveSchema() {
         const schema = this.requestContext.get('schema');
         if (!schema || !/^org_[A-Za-z0-9_]+$/.test(schema)) {
@@ -300,32 +332,7 @@ let ReportsService = class ReportsService {
         }
         let allowedSerialIds = null;
         if (branchIds.length > 0) {
-            const rows = await this.dataSource.query(`
-      -- NA-2982: same branch the report groups/filters by (buildBaseCte):
-      -- a direct BRANCH assignment, else the branch of the unit's OWN
-      -- location (serial.location_id). It used the procurement location,
-      -- which a transfer does not change, so a branch-scoped user saw rows
-      -- that did not match the branch filter. Table is now schema-qualified.
-      SELECT DISTINCT serial.asset_stocks_unique_id
-      FROM ${schema}.asset_stock_serials serial
-      LEFT JOIN ${schema}.location_branch_mapping loc
-        ON loc.location_mapping_id = serial.location_id
-       AND loc.is_deleted = 0
-      LEFT JOIN LATERAL (
-        SELECT am.target_type, am.target_id
-          FROM ${schema}.asset_mapping am
-         WHERE am.asset_stocks_unique_id = serial.asset_stocks_unique_id
-           AND am.is_deleted = 0 AND am.is_active = 1
-         ORDER BY am.mapping_id DESC
-         LIMIT 1
-      ) lm ON true
-      WHERE serial.is_deleted = 0
-        AND COALESCE(
-              CASE WHEN lm.target_type::text = 'BRANCH' THEN lm.target_id END,
-              loc.branch_id
-            ) = ANY($1::int[])
-      `, [branchIds]);
-            allowedSerialIds = rows.map((r) => r.asset_stocks_unique_id);
+            allowedSerialIds = await this.branchSerialIds(schema, branchIds);
         }
         let selfSerialIds = null;
         if (hasSelfAccess) {
@@ -410,10 +417,10 @@ let ReportsService = class ReportsService {
             const isTextCol = ['branch_name', 'department_name', 'asset_item_name', 'main_category_name', 'sub_category_name'].includes(col);
             const expr = isTextCol ? `LOWER(${col})` : col;
             if (col !== 'asset_item_name') {
-                orderBy = `${expr} ${sortDir} NULLS LAST, LOWER(asset_item_name) ASC`;
+                orderBy = `${expr} ${sortDir} ${sortDir === 'DESC' ? 'NULLS LAST' : 'NULLS FIRST'}, LOWER(asset_item_name) ASC`;
             }
             else {
-                orderBy = `${expr} ${sortDir} NULLS LAST`;
+                orderBy = `${expr} ${sortDir} ${sortDir === 'DESC' ? 'NULLS LAST' : 'NULLS FIRST'}`;
             }
         }
         const page = dto.page && dto.page > 0 ? dto.page : 1;
@@ -436,7 +443,8 @@ let ReportsService = class ReportsService {
     grouped AS (${groupedSql})
     SELECT *, COUNT(*) OVER()::int AS total_count
     FROM grouped
-    ORDER BY ${orderBy}
+    -- unique group key last so equal sort values page deterministically (no repeats / gaps)
+    ORDER BY ${orderBy}, ${groupBy === 'item' ? 'asset_item_id' : groupBy === 'branch' ? 'branch_id, asset_item_id' : includeBranch ? 'department_id, branch_id, asset_item_id' : 'department_id, asset_item_id'}
     ${limitSql}
   `;
         const totalsSql = `
@@ -454,7 +462,7 @@ let ReportsService = class ReportsService {
             this.dataSource.query(rowsSql, params),
             this.dataSource.query(totalsSql, params),
         ]);
-        const total = rows.length > 0 ? Number(rows[0].total_count) : 0;
+        const total = await this.resolveTotal(rows, 'total_count', rowsSql, limitSql, params);
         const cleanRows = rows.map((r) => {
             const { total_count, ...rest } = r;
             return rest;
@@ -765,17 +773,7 @@ let ReportsService = class ReportsService {
         }
         let allowedSerialIds = null;
         if (branchIds.length > 0) {
-            const rows = await this.dataSource.query(`
-      SELECT DISTINCT serial.asset_stocks_unique_id
-      FROM ${schema}.asset_stock_serials serial
-      LEFT JOIN ${schema}.asset_procurement_items api
-        ON api.procurement_item_id = serial.procurement_item_id
-      LEFT JOIN location_branch_mapping loc
-        ON loc.location_mapping_id = api.location_id
-      WHERE serial.is_deleted = 0
-        AND loc.branch_id = ANY($1)
-      `, [branchIds]);
-            allowedSerialIds = rows.map((r) => r.asset_stocks_unique_id);
+            allowedSerialIds = await this.branchSerialIds(schema, branchIds, dto.reportType === 'asset_register');
         }
         let selfSerialIds = null;
         if (hasSelfAccess) {
@@ -794,7 +792,7 @@ let ReportsService = class ReportsService {
         let having = { sql: '', params: [] };
         if (term) {
             const textOr = cfg.searchCols
-                .map((c) => `bool_or(${c} ILIKE $1)`)
+                .map((c) => `bool_or(CAST(${c} AS text) ILIKE $1)`)
                 .join('\n        OR ');
             const numericOr = (cfg.numericSearchCols ?? [])
                 .map((c) => `CAST(${c} AS text) ILIKE $1`)
@@ -849,9 +847,10 @@ let ReportsService = class ReportsService {
         const baseCte = this.buildSerialBaseCte(schema, inner.sql, cfg.includeDeleted);
         const sortCol = cfg.sortable[dto.sortBy ?? ''] ?? cfg.defaultSort;
         const sortDir = dto.sortDir === 'DESC' ? 'DESC' : 'ASC';
-        const orderBy = cfg.sortable[dto.sortBy ?? '']
+        const requestedOrderBy = cfg.sortable[dto.sortBy ?? '']
             ? `${sortCol} ${sortDir}`
             : sortCol;
+        const orderBy = requestedOrderBy.replace(/^month_year (ASC|DESC)$/, "NULLIF(month_year, 'Unknown') $1 NULLS LAST");
         const page = dto.page && dto.page > 0 ? dto.page : 1;
         const limit = dto.limit && dto.limit > 0 ? Math.min(dto.limit, 5000) : undefined;
         const limitSql = limit ? `LIMIT ${limit} OFFSET ${(page - 1) * limit}` : '';
@@ -868,7 +867,7 @@ let ReportsService = class ReportsService {
     grouped AS (${groupedSql})
     SELECT *, COUNT(*) OVER()::int AS total_count_window
     FROM grouped
-    ORDER BY ${orderBy}
+    ORDER BY ${orderBy}, ${{ status: 'status_type_id, status_name', working_condition: 'working_status_type_id, working_name', ownership: 'ownership_status_id, ownership_name', purchase_month: 'month_year, month_name', asset_register: 'asset_item_id' }[dto.reportType] ?? '1'}
     ${limitSql}
   `;
         const totalsSql = `
@@ -881,7 +880,7 @@ let ReportsService = class ReportsService {
             this.dataSource.query(rowsSql, params),
             this.dataSource.query(totalsSql, params),
         ]);
-        const total = rows.length > 0 ? Number(rows[0].total_count_window) : 0;
+        const total = await this.resolveTotal(rows, 'total_count_window', rowsSql, limitSql, params);
         const cleanRows = rows.map((r) => {
             const { total_count_window, ...rest } = r;
             return rest;
@@ -966,6 +965,9 @@ let ReportsService = class ReportsService {
         }
         const procWhereSql = procWhere.length ? `WHERE ${procWhere.join(' AND ')}` : '';
         const vendorWhere = ['v.is_deleted = 0'];
+        if (procWhere.length) {
+            vendorWhere.push('vm.vendor_id IS NOT NULL');
+        }
         if (f.vendor_ids?.length) {
             vendorWhere.push(`v.vendor_id = ANY(${push(f.vendor_ids)}::int[])`);
         }
@@ -983,14 +985,8 @@ let ReportsService = class ReportsService {
       OR CAST(total_value AS text) ILIKE ${ph}
     )`;
         }
-        const branchAccessJoinSql = branchIds.length > 0
-            ? `LEFT JOIN ${schema}.asset_procurement_items bf_api
-         ON bf_api.procurement_item_id = serial.procurement_item_id
-       LEFT JOIN location_branch_mapping bf_loc
-         ON bf_loc.location_mapping_id = bf_api.location_id`
-            : '';
         const branchAccessWhere = branchIds.length > 0
-            ? `AND bf_loc.branch_id = ANY(${push(branchIds)}::int[])`
+            ? `AND serial.asset_stocks_unique_id = ANY(${push(await this.branchSerialIds(schema, branchIds))}::int[])`
             : '';
         const selfAccessWhere = hasSelfAccess
             ? `AND serial.created_by = ${push(userId)}`
@@ -1025,7 +1021,6 @@ let ReportsService = class ReportsService {
       LEFT JOIN ${schema}.stocks stock ON stock.stock_id = vp.stock_id
       LEFT JOIN ${schema}.asset_stock_serials serial
              ON serial.stock_id = stock.stock_id AND serial.is_deleted = 0
-      ${branchAccessJoinSql}
       WHERE vp.vendor_id IS NOT NULL
         ${branchAccessWhere}
         ${selfAccessWhere}
@@ -1064,7 +1059,7 @@ let ReportsService = class ReportsService {
     SELECT *, COUNT(*) OVER()::int AS total_count_window
     FROM grouped
     ${searchWhereSql}
-    ORDER BY ${sortCol} ${sortDir}
+    ORDER BY ${sortCol} ${sortDir} ${sortDir === 'DESC' ? 'NULLS LAST' : 'NULLS FIRST'}, vendor_id
     ${limitSql}
   `;
         const totalsSql = `
@@ -1082,7 +1077,7 @@ let ReportsService = class ReportsService {
             this.dataSource.query(rowsSql, params),
             this.dataSource.query(totalsSql, params),
         ]);
-        const total = rows.length > 0 ? Number(rows[0].total_count_window) : 0;
+        const total = await this.resolveTotal(rows, 'total_count_window', rowsSql, limitSql, params);
         const cleanRows = rows.map((r) => {
             const { total_count_window, ...rest } = r;
             return rest;
@@ -1142,17 +1137,7 @@ let ReportsService = class ReportsService {
         }
         let allowedSerialIds = null;
         if (branchIds.length > 0) {
-            const rows = await this.dataSource.query(`
-      SELECT DISTINCT serial.asset_stocks_unique_id
-      FROM ${schema}.asset_stock_serials serial
-      LEFT JOIN ${schema}.asset_procurement_items api
-        ON api.procurement_item_id = serial.procurement_item_id
-      LEFT JOIN location_branch_mapping loc
-        ON loc.location_mapping_id = api.location_id
-      WHERE serial.is_deleted = 0
-        AND loc.branch_id = ANY($1)
-      `, [branchIds]);
-            allowedSerialIds = rows.map((r) => r.asset_stocks_unique_id);
+            allowedSerialIds = await this.branchSerialIds(schema, branchIds);
         }
         let selfSerialIds = null;
         if (hasSelfAccess) {
@@ -1240,7 +1225,7 @@ let ReportsService = class ReportsService {
       v.fy_label,
       COUNT(*) OVER()::int AS total_count_window
     ${fromSql}
-    ORDER BY ${sortCol} ${sortDir}
+    ORDER BY ${sortCol} ${sortDir} ${sortDir === 'DESC' ? 'NULLS LAST' : 'NULLS FIRST'}, v.asset_stocks_unique_id, v.fy_label
     ${limitSql}
   `;
         const totalsSql = `
@@ -1255,7 +1240,7 @@ let ReportsService = class ReportsService {
             this.dataSource.query(rowsSql, params),
             this.dataSource.query(totalsSql, params),
         ]);
-        const total = rows.length > 0 ? Number(rows[0].total_count_window) : 0;
+        const total = await this.resolveTotal(rows, 'total_count_window', rowsSql, limitSql, params);
         const cleanRows = rows.map((r) => {
             const { total_count_window, ...rest } = r;
             return rest;
@@ -1325,7 +1310,7 @@ let ReportsService = class ReportsService {
             'awd.warranty_end_date IS NOT NULL',
         ];
         if (branchIds.length > 0) {
-            where.push(`wbranch.branch_id = ANY(${push(branchIds)}::int[])`);
+            where.push(`ass.asset_stocks_unique_id = ANY(${push(await this.branchSerialIds(schema, branchIds))}::int[])`);
         }
         if (hasSelfAccess) {
             where.push(`ass.created_by = ${push(userId)}`);
@@ -1356,7 +1341,7 @@ let ReportsService = class ReportsService {
         if (term) {
             const ph = push(`%${term}%`);
             where.push(`(
-      a.asset_title ILIKE ${ph}
+      COALESCE(NULLIF(TRIM(ass.asset_serial_title), ''), a.asset_title) ILIKE ${ph}
       OR ai.asset_item_name ILIKE ${ph}
       OR mc.main_category_name ILIKE ${ph}
       OR vd.vendor_name ILIKE ${ph}
@@ -1378,12 +1363,6 @@ let ReportsService = class ReportsService {
     LEFT JOIN ${schema}.asset_items ai ON ai.asset_item_id = COALESCE(ass.asset_item_id, a.asset_item_id)
     LEFT JOIN ${schema}.asset_main_category mc ON mc.main_category_id = a.asset_main_category_id
     LEFT JOIN ${schema}.vendors vd ON vd.vendor_id = awd.amc_vendor
-    -- ✅ BRANCH ACCESS — mirrors BRANCH_MAP.AssetStockSerials' join chain
-    -- (asset_stock_serials → asset_procurement_items → location_branch_mapping)
-    -- so wbranch.branch_id is available for the WHERE condition above.
-    LEFT JOIN ${schema}.asset_procurement_items wapi ON wapi.procurement_item_id = ass.procurement_item_id
-LEFT JOIN ${schema}.location_branch_mapping wbranch
-ON wbranch.location_mapping_id = wapi.location_id 
    ${whereSql}
   `;
         const sortable = {
@@ -1405,7 +1384,7 @@ ON wbranch.location_mapping_id = wapi.location_id
         const rowsSql = `
     SELECT
       ass.asset_stocks_unique_id,
-      a.asset_title,
+      COALESCE(NULLIF(TRIM(ass.asset_serial_title), ''), a.asset_title) AS asset_title,
       ai.asset_item_name,
       mc.main_category_name,
       awd.warranty_start_date,
@@ -1421,7 +1400,7 @@ ON wbranch.location_mapping_id = wapi.location_id
       awd.next_service_due_date,
       COUNT(*) OVER()::int                             AS total_count_window
     ${fromSql}
-    ORDER BY ${sortCol} ${sortDir}
+    ORDER BY ${sortCol} ${sortDir} ${sortDir === 'DESC' ? 'NULLS LAST' : 'NULLS FIRST'}, ass.asset_stocks_unique_id
     ${limitSql}
   `;
         const totalsSql = `
@@ -1439,7 +1418,7 @@ ON wbranch.location_mapping_id = wapi.location_id
             this.dataSource.query(rowsSql, params),
             this.dataSource.query(totalsSql, params),
         ]);
-        const total = rows.length > 0 ? Number(rows[0].total_count_window) : 0;
+        const total = await this.resolveTotal(rows, 'total_count_window', rowsSql, limitSql, params);
         const cleanRows = rows.map((r) => {
             const { total_count_window, ...rest } = r;
             return rest;
@@ -1532,7 +1511,7 @@ ON wbranch.location_mapping_id = wapi.location_id
         if (term) {
             const ph = push(`%${term}%`);
             where.push(`(
-      a.asset_title ILIKE ${ph}
+      COALESCE(NULLIF(TRIM(ass.asset_serial_title), ''), a.asset_title) ILIKE ${ph}
       OR ass.asset_serial_title ILIKE ${ph}
       OR ass.system_code ILIKE ${ph}
       OR ai.asset_item_name ILIKE ${ph}
@@ -1594,7 +1573,7 @@ ON wbranch.location_mapping_id = wapi.location_id
     SELECT
       lt.location_transfer_id,
       lt.asset_stocks_unique_id,
-      COALESCE(a.asset_title, ass.asset_serial_title, ass.system_code) AS asset_title,
+      COALESCE(NULLIF(TRIM(ass.asset_serial_title), ''), a.asset_title, ass.system_code) AS asset_title,
       ai.asset_item_name,
       ass.system_code,
       fromloc.location_name AS from_location,
@@ -1618,7 +1597,7 @@ ON wbranch.location_mapping_id = wapi.location_id
       lt.comment_for_location_transfer,
       COUNT(*) OVER()::int AS total_count_window
     ${fromSql}
-    ORDER BY ${sortCol} ${sortDir}
+    ORDER BY ${sortCol} ${sortDir} ${sortDir === 'DESC' ? 'NULLS LAST' : 'NULLS FIRST'}, lt.location_transfer_id
     ${limitSql}
   `;
         const totalsSql = `
@@ -1633,7 +1612,7 @@ ON wbranch.location_mapping_id = wapi.location_id
             this.dataSource.query(rowsSql, params),
             this.dataSource.query(totalsSql, params),
         ]);
-        const total = rows.length > 0 ? Number(rows[0].total_count_window) : 0;
+        const total = await this.resolveTotal(rows, 'total_count_window', rowsSql, limitSql, params);
         const cleanRows = rows.map((r) => {
             const { total_count_window, ...rest } = r;
             return rest;
@@ -1699,7 +1678,7 @@ ON wbranch.location_mapping_id = wapi.location_id
         const effectiveStatusIdExpr = `(CASE WHEN m.asset_working_condition_id = 8 AND m.scheduled_date < CURRENT_DATE THEN 11 ELSE m.asset_working_condition_id END)`;
         const where = ['m.is_deleted = 0'];
         if (branchIds.length > 0) {
-            where.push(`mbranch.branch_id = ANY(${push(branchIds)}::int[])`);
+            where.push(`ass.asset_stocks_unique_id = ANY(${push(await this.branchSerialIds(schema, branchIds))}::int[])`);
         }
         if (hasSelfAccess) {
             where.push(`ass.created_by = ${push(userId)}`);
@@ -1732,7 +1711,7 @@ ON wbranch.location_mapping_id = wapi.location_id
         if (term) {
             const ph = push(`%${term}%`);
             where.push(`(
-  COALESCE(m.asset_display_name, a.asset_title) ILIKE ${ph}
+  COALESCE(NULLIF(TRIM(ass.asset_serial_title), ''), NULLIF(TRIM(m.asset_display_name), ''), a.asset_title) ILIKE ${ph}
   OR ass.asset_serial_title ILIKE ${ph}
   OR ai.asset_item_name ILIKE ${ph}
   OR m.description ILIKE ${ph}
@@ -1750,8 +1729,6 @@ ON wbranch.location_mapping_id = wapi.location_id
     LEFT JOIN ${schema}.asset_stock_serials ass ON ass.asset_stocks_unique_id = m.asset_stocks_unique_id
     LEFT JOIN ${schema}.assets a       ON a.asset_id = m.asset_id
     LEFT JOIN ${schema}.asset_items ai ON ai.asset_item_id = COALESCE(ass.asset_item_id, a.asset_item_id)
-    LEFT JOIN ${schema}.asset_procurement_items mapi ON mapi.procurement_item_id = ass.procurement_item_id
-    LEFT JOIN ${schema}.location_branch_mapping mbranch ON mbranch.location_mapping_id = mapi.location_id
     LEFT JOIN ${schema}.asset_working_status_types wc ON wc.working_status_type_id = ${effectiveStatusIdExpr}
     ${whereSql}
   `;
@@ -1781,7 +1758,7 @@ ON wbranch.location_mapping_id = wapi.location_id
       m.maintenance_id,
       m.maintenance_ref_id,
       m.asset_stocks_unique_id,
-      COALESCE(m.asset_display_name, a.asset_title) AS asset_display_name,
+      COALESCE(NULLIF(TRIM(ass.asset_serial_title), ''), NULLIF(TRIM(m.asset_display_name), ''), a.asset_title) AS asset_display_name,
       ai.asset_item_name,
       m.maintenance_type,
       m.priority,
@@ -1798,7 +1775,7 @@ ON wbranch.location_mapping_id = wapi.location_id
       m.updated_at,
       COUNT(*) OVER()::int AS total_count_window
     ${fromSql}
-    ORDER BY ${sortCol} ${sortDir}
+    ORDER BY ${sortCol} ${sortDir} ${sortDir === 'DESC' ? 'NULLS LAST' : 'NULLS FIRST'}, m.maintenance_id
     ${limitSql}
   `;
         const totalsSql = `
@@ -1815,7 +1792,7 @@ ON wbranch.location_mapping_id = wapi.location_id
             this.dataSource.query(rowsSql, params),
             this.dataSource.query(totalsSql, params),
         ]);
-        const total = rows.length > 0 ? Number(rows[0].total_count_window) : 0;
+        const total = await this.resolveTotal(rows, 'total_count_window', rowsSql, limitSql, params);
         const cleanRows = rows.map((r) => {
             const { total_count_window, ...rest } = r;
             return rest;
@@ -1878,17 +1855,7 @@ ON wbranch.location_mapping_id = wapi.location_id
         }
         let allowedSerialIds = null;
         if (branchIds.length > 0) {
-            const rows = await this.dataSource.query(`
-      SELECT DISTINCT serial.asset_stocks_unique_id
-      FROM ${schema}.asset_stock_serials serial
-      LEFT JOIN ${schema}.asset_procurement_items api
-        ON api.procurement_item_id = serial.procurement_item_id
-      LEFT JOIN location_branch_mapping loc
-        ON loc.location_mapping_id = api.location_id
-      WHERE serial.is_deleted = 0
-        AND loc.branch_id = ANY($1)
-      `, [branchIds]);
-            allowedSerialIds = rows.map((r) => r.asset_stocks_unique_id);
+            allowedSerialIds = await this.branchSerialIds(schema, branchIds);
         }
         let selfSerialIds = null;
         if (hasSelfAccess) {
@@ -1932,7 +1899,7 @@ ON wbranch.location_mapping_id = wapi.location_id
         if (term) {
             const ph = push(`%${term}%`);
             where.push(`(
-      a.asset_title ILIKE ${ph}
+      COALESCE(NULLIF(TRIM(ass.asset_serial_title), ''), a.asset_title) ILIKE ${ph}
       OR ai.asset_item_name ILIKE ${ph}
       OR s.disposal_method ILIKE ${ph}
       OR s.scrap_reason ILIKE ${ph}
@@ -2001,7 +1968,7 @@ ON wbranch.location_mapping_id = wapi.location_id
         s.scrap_id,
         s.scrap_ref_id,
         s.asset_stocks_unique_id,
-        a.asset_title,
+        COALESCE(NULLIF(TRIM(ass.asset_serial_title), ''), a.asset_title) AS asset_title,
         ai.asset_item_name,
         s.disposal_method,
         s.scrap_date,
@@ -2017,7 +1984,7 @@ ON wbranch.location_mapping_id = wapi.location_id
         s.updated_at,
         COUNT(*) OVER()::int AS total_count_window
       ${fromSql}
-      ORDER BY ${sortCol} ${sortDir}
+      ORDER BY ${sortCol} ${sortDir} ${sortDir === 'DESC' ? 'NULLS LAST' : 'NULLS FIRST'}, s.scrap_id
       ${limitSql}
     `;
         const totalsSql = `
@@ -2031,7 +1998,7 @@ ON wbranch.location_mapping_id = wapi.location_id
             this.dataSource.query(rowsSql, params),
             this.dataSource.query(totalsSql, params),
         ]);
-        const total = rows.length > 0 ? Number(rows[0].total_count_window) : 0;
+        const total = await this.resolveTotal(rows, 'total_count_window', rowsSql, limitSql, params);
         const cleanRows = rows.map((r) => {
             const { total_count_window, ...rest } = r;
             return rest;
@@ -2100,17 +2067,7 @@ ON wbranch.location_mapping_id = wapi.location_id
         }
         let allowedSerialIds = null;
         if (branchIds.length > 0) {
-            const rows = await this.dataSource.query(`
-      SELECT DISTINCT serial.asset_stocks_unique_id
-      FROM ${schema}.asset_stock_serials serial
-      LEFT JOIN ${schema}.asset_procurement_items api
-        ON api.procurement_item_id = serial.procurement_item_id
-      LEFT JOIN location_branch_mapping loc
-        ON loc.location_mapping_id = api.location_id
-      WHERE serial.is_deleted = 0
-        AND loc.branch_id = ANY($1)
-      `, [branchIds]);
-            allowedSerialIds = rows.map((r) => r.asset_stocks_unique_id);
+            allowedSerialIds = await this.branchSerialIds(schema, branchIds);
         }
         let selfSerialIds = null;
         if (hasSelfAccess) {
@@ -2179,6 +2136,30 @@ ON wbranch.location_mapping_id = wapi.location_id
         const page = dto.page && dto.page > 0 ? dto.page : 1;
         const limit = dto.limit && dto.limit > 0 ? Math.min(dto.limit, 5000) : undefined;
         const limitSql = limit ? `LIMIT ${limit} OFFSET ${(page - 1) * limit}` : '';
+        const lineValue = 'filtered.ex_tax + COALESCE(filtered.tax, 0)';
+        let matrixOrder = `filtered.asset_item_name ${sortDir}`;
+        const sortKey = String(dto.sortBy ?? '');
+        const itemsParams = [...params];
+        if (sortKey === 'total_assets') {
+            matrixOrder = `COUNT(*) ${sortDir}`;
+        }
+        else if (sortKey === 'total_value') {
+            matrixOrder = `COALESCE(SUM(${lineValue}), 0) ${sortDir}`;
+        }
+        else {
+            const m = /^own_(count|value):(.+)$/.exec(sortKey);
+            if (m && ownershipTypes.includes(m[2])) {
+                itemsParams.push(m[2]);
+                const match = `COALESCE(filtered.ownership_name, 'Unassigned') = $${itemsParams.length}`;
+                matrixOrder =
+                    m[1] === 'count'
+                        ? `SUM(CASE WHEN ${match} THEN 1 ELSE 0 END) ${sortDir}`
+                        : `COALESCE(SUM(CASE WHEN ${match} THEN ${lineValue} END), 0) ${sortDir}`;
+            }
+        }
+        const matrixTieBreak = matrixOrder.startsWith('filtered.asset_item_name')
+            ? `, filtered.asset_item_id ${sortDir}`
+            : `, filtered.asset_item_name ASC, filtered.asset_item_id ${sortDir}`;
         const itemsSql = `
     SELECT
       filtered.asset_item_id,
@@ -2188,11 +2169,11 @@ ON wbranch.location_mapping_id = wapi.location_id
       COUNT(*) OVER()::int AS total_count_window
     FROM (${baseSelect}) filtered
     GROUP BY filtered.asset_item_id, filtered.asset_item_name
-    ORDER BY filtered.asset_item_name ${sortDir}
+    ORDER BY ${matrixOrder}${matrixTieBreak}
     ${limitSql}
   `;
-        const itemRows = await this.dataSource.query(itemsSql, params);
-        const totalItems = itemRows.length > 0 ? Number(itemRows[0].total_count_window) : 0;
+        const itemRows = await this.dataSource.query(itemsSql, itemsParams);
+        const totalItems = await this.resolveTotal(itemRows, 'total_count_window', itemsSql, limitSql, itemsParams);
         const itemIds = itemRows.map((r) => r.asset_item_id);
         let breakdownRows = [];
         if (itemIds.length > 0) {

@@ -25,6 +25,9 @@ const public_decorator_1 = require("./public.decorator");
 const throttler_1 = require("@nestjs/throttler");
 const jwt_auth_guard_1 = require("./jwt-auth.guard");
 const redis_service_1 = require("../common/redis/redis.service");
+const special_permission_1 = require("../common/session/special-permission");
+const socket_ticket_1 = require("../common/session/socket-ticket");
+const safe_error_message_1 = require("../common/errors/safe-error-message");
 let AuthController = class AuthController {
     constructor(authService, dataSource, redisService) {
         this.authService = authService;
@@ -37,6 +40,22 @@ let AuthController = class AuthController {
     }
     async getMe(req, response) {
         return this.authService.getSessionContext(req, response);
+    }
+    async getSocketTicket(req) {
+        const ctx = (0, special_permission_1.requireAuthContext)(req);
+        if (!ctx.organizationId || !ctx.sessionId) {
+            throw new common_1.UnauthorizedException('Please sign in again.');
+        }
+        const ticket = await (0, socket_ticket_1.signSocketTicket)({
+            systemUserId: ctx.systemUserId,
+            tenantUserId: ctx.tenantUserId,
+            organizationId: ctx.organizationId,
+            sessionId: ctx.sessionId,
+        });
+        if (!ticket) {
+            throw new common_1.ServiceUnavailableException('Socket ticket is not configured');
+        }
+        return { ticket, expires_in: socket_ticket_1.SOCKET_TICKET_TTL_SEC };
     }
     async fetchUserLoginProfile(req, res) {
         const createdBy = req.cookies.system_user_id;
@@ -52,20 +71,8 @@ let AuthController = class AuthController {
         catch (error) {
             return res.status(error.status || 500).json({
                 statusCode: error.status || 500,
-                message: error.message || 'Internal server error.',
+                message: (0, safe_error_message_1.safeErrorMessage)(error, 'Internal server error.'),
             });
-        }
-    }
-    async getApiKey(res) {
-        try {
-            const apiKey = await this.authService.getApiKey();
-            if (!apiKey) {
-                throw new Error('API key not found.');
-            }
-            return res.status(200).json({ apiKey });
-        }
-        catch (error) {
-            return res.status(500).json({ message: error.message });
         }
     }
     async updatePassword(res, body) {
@@ -77,7 +84,7 @@ let AuthController = class AuthController {
             const status = error?.status || (error instanceof common_1.UnauthorizedException ? 401 : 500);
             return res.status(status).json({
                 statusCode: status,
-                message: error?.response?.message || error.message || 'Failed to reset password.',
+                message: error?.response?.message || (0, safe_error_message_1.safeErrorMessage)(error) || 'Failed to reset password.',
             });
         }
     }
@@ -91,7 +98,7 @@ let AuthController = class AuthController {
             const status = error?.status || 500;
             return res.status(status).json({
                 statusCode: status,
-                message: error?.response?.message || error.message || 'Failed to change password.',
+                message: error?.response?.message || (0, safe_error_message_1.safeErrorMessage)(error) || 'Failed to change password.',
             });
         }
     }
@@ -146,7 +153,7 @@ let AuthController = class AuthController {
         catch (error) {
             return res.status(error.status || 500).json({
                 statusCode: error.status || 500,
-                message: error.message || "Internal Server Error",
+                message: (0, safe_error_message_1.safeErrorMessage)(error, "Internal Server Error"),
             });
         }
     }
@@ -159,7 +166,7 @@ let AuthController = class AuthController {
             const status = error?.status || 500;
             return res.status(status).json({
                 statusCode: status,
-                message: error?.response?.message || error.message || 'OTP verification failed.',
+                message: error?.response?.message || (0, safe_error_message_1.safeErrorMessage)(error) || 'OTP verification failed.',
             });
         }
     }
@@ -179,7 +186,7 @@ let AuthController = class AuthController {
         catch (error) {
             const status = error?.status || common_1.HttpStatus.INTERNAL_SERVER_ERROR;
             return res.status(status).json({
-                message: error?.response?.message || error.message || 'Failed to verify OTP.',
+                message: error?.response?.message || (0, safe_error_message_1.safeErrorMessage)(error) || 'Failed to verify OTP.',
             });
         }
     }
@@ -212,6 +219,15 @@ __decorate([
     __metadata("design:returntype", Promise)
 ], AuthController.prototype, "getMe", null);
 __decorate([
+    (0, common_1.Get)('socket-ticket'),
+    (0, common_1.UseGuards)(jwt_auth_guard_1.JwtAuthGuard),
+    (0, throttler_1.Throttle)({ default: { limit: 30, ttl: 60000 } }),
+    __param(0, (0, common_1.Req)()),
+    __metadata("design:type", Function),
+    __metadata("design:paramtypes", [Object]),
+    __metadata("design:returntype", Promise)
+], AuthController.prototype, "getSocketTicket", null);
+__decorate([
     (0, common_1.Get)('fetch-profile'),
     (0, common_1.UseGuards)(api_key_guard_1.ApiKeyGuard, jwt_auth_guard_1.JwtAuthGuard),
     __param(0, (0, common_1.Req)()),
@@ -221,15 +237,8 @@ __decorate([
     __metadata("design:returntype", Promise)
 ], AuthController.prototype, "fetchUserLoginProfile", null);
 __decorate([
-    (0, common_1.Get)('apikey'),
-    (0, common_1.UseGuards)(api_key_guard_1.ApiKeyGuard, jwt_auth_guard_1.JwtAuthGuard),
-    __param(0, (0, common_1.Res)()),
-    __metadata("design:type", Function),
-    __metadata("design:paramtypes", [Object]),
-    __metadata("design:returntype", Promise)
-], AuthController.prototype, "getApiKey", null);
-__decorate([
     (0, public_decorator_1.Public)(),
+    (0, throttler_1.Throttle)({ default: { limit: 10, ttl: 60000 } }),
     (0, common_1.Post)('reset-password'),
     __param(0, (0, common_1.Res)()),
     __param(1, (0, common_1.Body)()),
@@ -257,6 +266,7 @@ __decorate([
 ], AuthController.prototype, "checkSession", null);
 __decorate([
     (0, public_decorator_1.Public)(),
+    (0, throttler_1.Throttle)({ default: { limit: 30, ttl: 60000 } }),
     (0, common_1.Post)('logout'),
     (0, common_1.UseGuards)(api_key_guard_1.ApiKeyGuard),
     __param(0, (0, common_1.Req)()),
@@ -294,6 +304,7 @@ __decorate([
 ], AuthController.prototype, "validateToken", null);
 __decorate([
     (0, public_decorator_1.Public)(),
+    (0, throttler_1.Throttle)({ default: { limit: 10, ttl: 60000 } }),
     (0, common_1.Get)('validate-reset-link'),
     __param(0, (0, common_1.Query)('token')),
     __metadata("design:type", Function),

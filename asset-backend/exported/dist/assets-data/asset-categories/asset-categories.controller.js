@@ -20,6 +20,8 @@ const update_asset_category_dto_1 = require("./dto/update-asset-category.dto");
 const api_key_guard_1 = require("../../auth/api-key.guard");
 const jwt_auth_guard_1 = require("../../auth/jwt-auth.guard");
 const crypto_utils_1 = require("../../common/encryption_decryption/crypto-utils");
+const require_permission_decorator_1 = require("../../auth/require-permission.decorator");
+const safe_error_message_1 = require("../../common/errors/safe-error-message");
 let AssetCategoriesController = class AssetCategoriesController {
     constructor(assetCategoriesService) {
         this.assetCategoriesService = assetCategoriesService;
@@ -30,7 +32,7 @@ let AssetCategoriesController = class AssetCategoriesController {
         const userId = await this.assetCategoriesService.getUserByPublicID(Number(decrypted_system_user_id));
         createAssetCategoryDto.added_by = userId;
         console.log('createAssetCategoryDto :-', createAssetCategoryDto);
-        const result = await this.assetCategoriesService.create(createAssetCategoryDto);
+        const result = await this.assetCategoriesService.create(createAssetCategoryDto, req?.authContext?.organizationId);
         return res.status(result.status).json(result);
     }
     async findAll(req, res) {
@@ -43,7 +45,7 @@ let AssetCategoriesController = class AssetCategoriesController {
         catch (error) {
             return res.status(error.status || 500).json({
                 statusCode: error.status || 500,
-                message: error.message || 'Internal server error.',
+                message: (0, safe_error_message_1.safeErrorMessage)(error, 'Internal server error.'),
             });
         }
     }
@@ -56,13 +58,13 @@ let AssetCategoriesController = class AssetCategoriesController {
             console.error('Error in getDropdown:', error);
             return res.status(error.status || 500).json({
                 statusCode: error.status || 500,
-                message: error.message || 'Internal server error.',
+                message: (0, safe_error_message_1.safeErrorMessage)(error, 'Internal server error.'),
             });
         }
     }
-    async updateAssetCategory(updateAssetCategoryDto) {
+    async updateAssetCategory(updateAssetCategoryDto, req) {
         try {
-            const updatedCategory = await this.assetCategoriesService.update(updateAssetCategoryDto.main_category_id, updateAssetCategoryDto);
+            const updatedCategory = await this.assetCategoriesService.update(updateAssetCategoryDto.main_category_id, updateAssetCategoryDto, req?.authContext?.organizationId);
             return {
                 status: common_1.HttpStatus.OK,
                 message: 'Category updated successfully.',
@@ -84,8 +86,8 @@ let AssetCategoriesController = class AssetCategoriesController {
     deleteCategory(createAssetCategoryDto) {
         return this.assetCategoriesService.deleteCategory(createAssetCategoryDto);
     }
-    async bulkDelete(categoryIds) {
-        return this.assetCategoriesService.bulkDeleteCategories(categoryIds);
+    async bulkDelete(categoryIds, req) {
+        return this.assetCategoriesService.bulkDeleteCategories(categoryIds, req?.authContext?.organizationId);
     }
     async deactivateCategories(categoryIds) {
         if (!Array.isArray(categoryIds) || categoryIds.length === 0) {
@@ -119,7 +121,7 @@ let AssetCategoriesController = class AssetCategoriesController {
             return res.status(500).json({
                 status: 500,
                 message: 'An error occurred while processing the request',
-                error: error.message,
+                error: (0, safe_error_message_1.safeErrorMessage)(error),
             });
         }
     }
@@ -177,13 +179,14 @@ let AssetCategoriesController = class AssetCategoriesController {
             data,
         };
     }
-    update(id, updateAssetCategoryDto) {
-        return this.assetCategoriesService.update(+id, updateAssetCategoryDto);
+    update(id, updateAssetCategoryDto, req) {
+        return this.assetCategoriesService.update(+id, updateAssetCategoryDto, req?.authContext?.organizationId);
     }
 };
 exports.AssetCategoriesController = AssetCategoriesController;
 __decorate([
     (0, common_1.Post)('insert-new-asset-category'),
+    (0, require_permission_decorator_1.RequirePermission)('Item Settings', 'ADD', 'Items'),
     (0, common_1.UseGuards)(api_key_guard_1.ApiKeyGuard, jwt_auth_guard_1.JwtAuthGuard),
     __param(0, (0, common_1.Body)()),
     __param(1, (0, common_1.Req)()),
@@ -212,14 +215,17 @@ __decorate([
 ], AssetCategoriesController.prototype, "getDropdown", null);
 __decorate([
     (0, common_1.Post)('update-asset-category'),
+    (0, require_permission_decorator_1.RequirePermission)('Item Settings', 'EDIT', 'Items'),
     (0, common_1.UseGuards)(api_key_guard_1.ApiKeyGuard, jwt_auth_guard_1.JwtAuthGuard),
     __param(0, (0, common_1.Body)()),
+    __param(1, (0, common_1.Req)()),
     __metadata("design:type", Function),
-    __metadata("design:paramtypes", [update_asset_category_dto_1.UpdateAssetCategoryDto]),
+    __metadata("design:paramtypes", [update_asset_category_dto_1.UpdateAssetCategoryDto, Object]),
     __metadata("design:returntype", Promise)
 ], AssetCategoriesController.prototype, "updateAssetCategory", null);
 __decorate([
     (0, common_1.Post)('deleteCategory'),
+    (0, require_permission_decorator_1.RequirePermission)('Item Settings', 'DELETE', 'Items'),
     (0, common_1.UseGuards)(api_key_guard_1.ApiKeyGuard, jwt_auth_guard_1.JwtAuthGuard),
     __param(0, (0, common_1.Body)()),
     __metadata("design:type", Function),
@@ -228,14 +234,17 @@ __decorate([
 ], AssetCategoriesController.prototype, "deleteCategory", null);
 __decorate([
     (0, common_1.Post)('bulkDelete'),
+    (0, require_permission_decorator_1.RequirePermission)('Item Settings', 'DELETE', 'Items'),
     (0, common_1.UseGuards)(api_key_guard_1.ApiKeyGuard, jwt_auth_guard_1.JwtAuthGuard),
     __param(0, (0, common_1.Body)('main_category_ids')),
+    __param(1, (0, common_1.Req)()),
     __metadata("design:type", Function),
-    __metadata("design:paramtypes", [Array]),
+    __metadata("design:paramtypes", [Array, Object]),
     __metadata("design:returntype", Promise)
 ], AssetCategoriesController.prototype, "bulkDelete", null);
 __decorate([
     (0, common_1.Post)('deactivate-categories'),
+    (0, require_permission_decorator_1.RequirePermission)('Item Settings', 'TOGGLE', 'Items'),
     (0, common_1.UseGuards)(api_key_guard_1.ApiKeyGuard, jwt_auth_guard_1.JwtAuthGuard),
     __param(0, (0, common_1.Body)('main_category_ids')),
     __metadata("design:type", Function),
@@ -244,6 +253,7 @@ __decorate([
 ], AssetCategoriesController.prototype, "deactivateCategories", null);
 __decorate([
     (0, common_1.Post)('activate-categories'),
+    (0, require_permission_decorator_1.RequirePermission)('Item Settings', 'TOGGLE', 'Items'),
     (0, common_1.UseGuards)(api_key_guard_1.ApiKeyGuard, jwt_auth_guard_1.JwtAuthGuard),
     __param(0, (0, common_1.Body)('main_category_ids')),
     __metadata("design:type", Function),
@@ -277,6 +287,7 @@ __decorate([
 ], AssetCategoriesController.prototype, "downloadMainCategoryTemplate", null);
 __decorate([
     (0, common_1.Post)('bulkCategories'),
+    (0, require_permission_decorator_1.RequirePermission)('Item Settings', 'ADD', 'Items'),
     (0, common_1.UseGuards)(api_key_guard_1.ApiKeyGuard, jwt_auth_guard_1.JwtAuthGuard),
     __param(0, (0, common_1.Body)()),
     __param(1, (0, common_1.Req)()),
@@ -308,10 +319,12 @@ __decorate([
 ], AssetCategoriesController.prototype, "getCategoryDropdown", null);
 __decorate([
     (0, common_1.Patch)(':id'),
+    (0, require_permission_decorator_1.RequirePermission)('Item Settings', 'EDIT', 'Items'),
     __param(0, (0, common_1.Param)('id')),
     __param(1, (0, common_1.Body)()),
+    __param(2, (0, common_1.Req)()),
     __metadata("design:type", Function),
-    __metadata("design:paramtypes", [String, update_asset_category_dto_1.UpdateAssetCategoryDto]),
+    __metadata("design:paramtypes", [String, update_asset_category_dto_1.UpdateAssetCategoryDto, Object]),
     __metadata("design:returntype", void 0)
 ], AssetCategoriesController.prototype, "update", null);
 exports.AssetCategoriesController = AssetCategoriesController = __decorate([

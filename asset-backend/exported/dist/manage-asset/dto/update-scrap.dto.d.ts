@@ -11,6 +11,7 @@ export declare class UpdateScrapDto {
     donatedTo?: string;
     handoverDate?: string | null;
     assetCondition?: string;
+    donationAssetCondition?: string;
     donationLetterNo?: string;
     authorizationApproval?: string;
     auctionReferenceNo?: string;

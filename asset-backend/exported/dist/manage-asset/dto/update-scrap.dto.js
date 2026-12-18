@@ -84,6 +84,11 @@ __decorate([
     (0, class_validator_1.IsOptional)(),
     (0, class_validator_1.IsString)(),
     __metadata("design:type", String)
+], UpdateScrapDto.prototype, "donationAssetCondition", void 0);
+__decorate([
+    (0, class_validator_1.IsOptional)(),
+    (0, class_validator_1.IsString)(),
+    __metadata("design:type", String)
 ], UpdateScrapDto.prototype, "donationLetterNo", void 0);
 __decorate([
     (0, class_validator_1.IsOptional)(),

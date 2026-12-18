@@ -86,6 +86,10 @@ __decorate([
     (0, typeorm_1.Column)({ default: false }),
     __metadata("design:type", Boolean)
 ], Session.prototype, "force_logout", void 0);
+__decorate([
+    (0, typeorm_1.Column)({ type: 'boolean', default: false }),
+    __metadata("design:type", Boolean)
+], Session.prototype, "remember_me", void 0);
 exports.Session = Session = __decorate([
     (0, typeorm_1.Entity)('sessions', { schema: 'public' })
 ], Session);

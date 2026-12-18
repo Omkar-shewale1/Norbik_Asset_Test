@@ -16,7 +16,7 @@ export declare class AssetCostCenterController {
     } | {
         success: boolean;
         message: string;
-        error: any;
+        error: string;
         data?: undefined;
     }>;
     generateCostCenterCode(): Promise<{

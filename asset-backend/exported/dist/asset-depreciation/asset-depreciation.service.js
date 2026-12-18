@@ -51,12 +51,14 @@ const typeorm_1 = require("@nestjs/typeorm");
 const typeorm_2 = require("typeorm");
 const asset_depreciation_view_entity_1 = require("./entities/asset-depreciation-view.entity");
 const XlsxPopulate = __importStar(require("xlsx-populate"));
+const excel_export_formatting_1 = require("../common/excel/excel-export-formatting");
 const redis_service_1 = require("../common/redis/redis.service");
 const keyset_pagination_1 = require("../common/pagination/keyset-pagination");
 const organizational_user_entity_1 = require("../organizational-profile/entity/organizational-user.entity");
 const cache_key_util_1 = require("../common/redis/cache-key.util");
 const special_permission_master_1 = require("../organizational-profile/entity/policy-builder/special-permission-master");
 const policy_attribute_entity_1 = require("../organizational-profile/entity/policy-builder/policy-attribute.entity");
+const safe_error_message_1 = require("../common/errors/safe-error-message");
 let DepreciationViewService = class DepreciationViewService {
     constructor(dataSource, redis, userRepo, specialPermissionRepo, policyAttrRepo) {
         this.dataSource = dataSource;
@@ -188,11 +190,24 @@ function groupBySerial(rows) {
     }
     return Array.from(map.values());
 }
+const displayTitleSql = (schema) => {
+    if (!/^[A-Za-z0-9_]+$/.test(schema))
+        throw new Error('Invalid schema');
+    return `COALESCE((SELECT NULLIF(TRIM(s.asset_serial_title), '') FROM ${schema}.asset_stock_serials s WHERE s.asset_stocks_unique_id = dep.asset_stocks_unique_id), dep.asset_title)`;
+};
 const sortColumnMap = {
     asset_id: 'dep.asset_stocks_unique_id',
     asset_stocks_unique_id: 'dep.asset_stocks_unique_id',
     asset_title: 'dep.asset_title',
-    asset_type: 'dep.asset_type',
+    asset_type: 'dep.asset_type::text',
+    system_code: 'dep.system_code',
+    asset_item_name: 'dep.asset_item_name',
+    depreciation_start_date: "to_char(dep.depreciation_start_date, 'YYYY-MM-DD')",
+    block_name_company: 'dep.block_name_company',
+    block_name_it: 'dep.block_name_it',
+    company_act_asset_life: 'dep.company_act_asset_life',
+    it_act_depreciation_rate: 'dep.it_act_depreciation_rate',
+    it_act_asset_life: 'dep.it_act_asset_life',
     company_depreciation_rate: 'dep.company_depreciation_rate',
     company_useful_life: 'dep.company_useful_life',
     company_wdv_value: 'dep.company_wdv_value',
@@ -205,6 +220,11 @@ const sortColumnMap = {
     company_depreciation: 'dep.company_depreciation',
     it_depreciation: 'dep.it_depreciation',
 };
+const NUMERIC_DEP_SORTS = [
+    'company_act_asset_life',
+    'it_act_depreciation_rate',
+    'it_act_asset_life',
+];
 const fmtDate = (v) => {
     if (!v)
         return '';
@@ -247,8 +267,8 @@ let AssetDepreciationService = class AssetDepreciationService {
             const direction = d.direction === 'prev' ? 'prev' : 'next';
             const jumpToLast = d.jumpToLast === true || payload.isLastPageMode === true;
             const requestedPage = d.page ?? d.pagination?.page;
-            const jumpPage = requestedPage != null ? Number(requestedPage) : undefined;
-            const usingOffset = !!jumpPage && jumpPage > 1 && !jumpToLast;
+            let jumpPage = requestedPage != null ? Number(requestedPage) : undefined;
+            let usingOffset = !!jumpPage && jumpPage > 1 && !jumpToLast;
             const knownTotalRaw = payload?.knownTotal ?? payload?.known_total;
             const knownTotalVal = knownTotalRaw != null && !Number.isNaN(Number(knownTotalRaw)) ? Number(knownTotalRaw) : null;
             const sortItem = payload.sort?.[0];
@@ -258,7 +278,9 @@ let AssetDepreciationService = class AssetDepreciationService {
                 .toUpperCase() === 'DESC'
                 ? 'DESC'
                 : 'ASC';
-            const dbSortColumn = sortColumnMap[sortColumn] ?? 'dep.asset_stocks_unique_id';
+            const dbSortColumn = sortColumn === 'asset_title'
+                ? displayTitleSql(schema)
+                : sortColumnMap[sortColumn] ?? 'dep.asset_stocks_unique_id';
             console.log("dbSortColumn", dbSortColumn);
             const qb = this.depView
                 .createQueryBuilder('dep');
@@ -509,6 +531,7 @@ let AssetDepreciationService = class AssetDepreciationService {
                 'it_closing_wdv',
                 'company_depreciation',
                 'it_depreciation',
+                ...NUMERIC_DEP_SORTS,
             ]);
             const sortValueExpr = isIdSort
                 ? idDbColumn
@@ -550,8 +573,11 @@ let AssetDepreciationService = class AssetDepreciationService {
                 plan = (0, keyset_pagination_1.buildKeyset)({
                     ...keysetOptions,
                     cursor: null,
-                    direction: 'prev',
+                    direction: 'next',
                 });
+                jumpPage = totalPages;
+                usingOffset = true;
+                (0, keyset_pagination_1.applyOffsetRaw)(phase1Qb, jumpPage, limit);
             }
             else if (usingOffset) {
                 plan = (0, keyset_pagination_1.buildKeyset)({
@@ -576,7 +602,11 @@ let AssetDepreciationService = class AssetDepreciationService {
                 ...(isIdSort
                     ? {}
                     : {
-                        sort_value: r.sort_value == null ? null : Number(r.sort_value),
+                        sort_value: r.sort_value == null
+                            ? null
+                            : numericSortColumns.has(sortColumn)
+                                ? Number(r.sort_value)
+                                : String(r.sort_value),
                     }),
             }));
             let pageData;
@@ -640,7 +670,8 @@ END`;
                 .orderBy(serialOrderCase, 'ASC')
                 .addOrderBy(dbSortColumn, requestedSortOrder)
                 .getMany();
-            const groupedData = groupBySerial(rows);
+            const resolvedRows = await this.resolveSerialDisplayNames(rows, schema);
+            const groupedData = groupBySerial(resolvedRows);
             return {
                 success: true,
                 message: groupedData.length > 0
@@ -652,10 +683,36 @@ END`;
         }
         catch (error) {
             console.error('getAllSerials ERROR:', error);
-            throw new common_1.BadRequestException(error.message);
+            throw new common_1.BadRequestException((0, safe_error_message_1.safeErrorMessage)(error));
         }
     }
-    async getSerialById(serialId) {
+    async getSerialById(serialId, branchIds = [], userId, schema) {
+        if (branchIds.length && schema && userId != null) {
+            if (!/^[A-Za-z0-9_]+$/.test(schema))
+                throw new Error('Invalid schema');
+            const hasSelfAccess = await this.resolveSelfAccess(userId, schema);
+            const conds = [];
+            const params = [Number(serialId)];
+            params.push(branchIds);
+            conds.push(`lbm.branch_id = ANY($${params.length})`);
+            if (hasSelfAccess) {
+                params.push(userId);
+                conds.push(`asset.asset_added_by = $${params.length}`);
+            }
+            const inScope = await this.dataSource.query(`SELECT 1
+           FROM ${schema}.asset_stock_serials ss
+           LEFT JOIN ${schema}.assets asset ON ss.asset_id = asset.asset_id
+           JOIN ${schema}.location_branch_mapping lbm
+             ON ss.location_id = lbm.location_mapping_id
+            AND lbm.is_deleted = 0 AND lbm.is_active = 1
+          WHERE ss.asset_stocks_unique_id = $1
+            AND ss.is_deleted = 0
+            AND ${conds.join(' AND ')}
+          LIMIT 1`, params);
+            if (!inScope.length) {
+                throw new common_1.NotFoundException(`No depreciation data found for serial id ${serialId}`);
+            }
+        }
         const rows = await this.depView.find({
             where: { asset_stocks_unique_id: serialId },
             order: { year_number: 'ASC' },
@@ -663,7 +720,31 @@ END`;
         if (!rows.length) {
             throw new common_1.NotFoundException(`No depreciation data found for serial id ${serialId}`);
         }
-        return groupBySerial(rows)[0];
+        return groupBySerial(await this.resolveSerialDisplayNames(rows, schema))[0];
+    }
+    async resolveSerialDisplayNames(rows, schema) {
+        if (!rows.length)
+            return rows;
+        if (!/^[A-Za-z0-9_]+$/.test(schema))
+            throw new Error('Invalid schema');
+        const serialIds = [...new Set(rows.map((row) => Number(row.asset_stocks_unique_id)).filter(Number.isFinite))];
+        if (!serialIds.length)
+            return rows;
+        const titles = await this.dataSource.query(`SELECT serial.asset_stocks_unique_id,
+              COALESCE(NULLIF(TRIM(serial.asset_serial_title), ''), asset.asset_title) AS asset_title
+         FROM ${schema}.asset_stock_serials serial
+         LEFT JOIN ${schema}.assets asset ON asset.asset_id = serial.asset_id
+        WHERE serial.asset_stocks_unique_id = ANY($1::bigint[])`, [serialIds]);
+        const titleBySerialId = new Map();
+        for (const row of titles) {
+            if (row.asset_title != null && String(row.asset_title).trim()) {
+                titleBySerialId.set(Number(row.asset_stocks_unique_id), String(row.asset_title).trim());
+            }
+        }
+        return rows.map((row) => ({
+            ...row,
+            asset_title: titleBySerialId.get(Number(row.asset_stocks_unique_id)) ?? row.asset_title,
+        }));
     }
     currentFyLabel() {
         const today = new Date();
@@ -717,7 +798,7 @@ END`;
     WHERE sc.asset_stocks_unique_id = v.asset_stocks_unique_id
       AND sc.working_status_type_id = 12
   )`);
-        const rows = await qb.getMany();
+        const rows = await this.resolveSerialDisplayNames(await qb.getMany(), schema);
         const rowMatches = (row) => [
             row.asset_title,
             row.system_code,
@@ -910,14 +991,17 @@ END`;
         });
         if (sort.length) {
             sort.forEach(s => {
-                const dbCol = sortColumnMap[s.column] ?? 'dep.asset_stocks_unique_id';
-                qb.addOrderBy(dbCol, s.order?.toUpperCase() === 'DESC' ? 'DESC' : 'ASC');
+                const dbCol = s.column === 'asset_title'
+                    ? displayTitleSql(schema)
+                    : sortColumnMap[s.column] ?? 'dep.asset_stocks_unique_id';
+                qb.addOrderBy(dbCol, s.order?.toUpperCase() === 'DESC' ? 'DESC' : 'ASC', s.order?.toUpperCase() === 'DESC' ? 'NULLS LAST' : 'NULLS FIRST');
             });
+            qb.addOrderBy('dep.asset_stocks_unique_id', sort[0]?.order?.toUpperCase() === 'DESC' ? 'DESC' : 'ASC');
         }
         else {
             qb.orderBy('dep.asset_stocks_unique_id', 'ASC');
         }
-        const rows = await qb.getMany();
+        const rows = await this.resolveSerialDisplayNames(await qb.getMany(), schema);
         const grouped = groupBySerial(rows);
         const workbook = await XlsxPopulate.fromBlankAsync();
         const sheet = workbook.sheet(0);
@@ -1001,6 +1085,7 @@ END`;
             }
         });
         headers.forEach((_, i) => sheet.column(i + 1).width(22));
+        (0, excel_export_formatting_1.formatExcelTable)(sheet);
         return await workbook.outputAsync();
     }
     async exportBlockReportExcel(fy, blockIds, actType, search, userId, branchIds = [], schema) {
@@ -1106,6 +1191,7 @@ END`;
         });
         const widths = [28, 14, 28, 16, 20, 20, 18, 18, 18, 16, 16];
         widths.forEach((w, i) => sheet.column(i + 1).width(w));
+        (0, excel_export_formatting_1.formatExcelTable)(sheet, 3);
         return await workbook.outputAsync();
     }
     async getUserByPublicID(public_user_id) {

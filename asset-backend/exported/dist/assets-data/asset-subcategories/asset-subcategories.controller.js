@@ -21,6 +21,8 @@ const api_key_guard_1 = require("../../auth/api-key.guard");
 const jwt_auth_guard_1 = require("../../auth/jwt-auth.guard");
 const crypto_utils_1 = require("../../common/encryption_decryption/crypto-utils");
 const delete_asset_subcategory_dto_1 = require("./dto/delete-asset-subcategory.dto");
+const require_permission_decorator_1 = require("../../auth/require-permission.decorator");
+const safe_error_message_1 = require("../../common/errors/safe-error-message");
 let AssetSubcategoriesController = class AssetSubcategoriesController {
     constructor(assetSubcategoriesService) {
         this.assetSubcategoriesService = assetSubcategoriesService;
@@ -31,7 +33,7 @@ let AssetSubcategoriesController = class AssetSubcategoriesController {
             return { success: true, data: result };
         }
         catch (error) {
-            return { success: false, message: error.message || 'Failed to move subcategory' };
+            return { success: false, message: (0, safe_error_message_1.safeErrorMessage)(error, 'Failed to move subcategory') };
         }
     }
     async exportToExcel(search = '', customFiltersStr = '{}', res) {
@@ -78,7 +80,7 @@ let AssetSubcategoriesController = class AssetSubcategoriesController {
             console.error('Error in getSubCategoriesByCategory:', error);
             return res.status(error.status || 500).json({
                 statusCode: error.status || 500,
-                message: error.message || 'Internal server error.',
+                message: (0, safe_error_message_1.safeErrorMessage)(error, 'Internal server error.'),
             });
         }
     }
@@ -92,7 +94,7 @@ let AssetSubcategoriesController = class AssetSubcategoriesController {
         catch (error) {
             return res.status(error.status || 500).json({
                 statusCode: error.status || 500,
-                message: error.message || 'Internal server error.',
+                message: (0, safe_error_message_1.safeErrorMessage)(error, 'Internal server error.'),
             });
         }
     }
@@ -102,7 +104,7 @@ let AssetSubcategoriesController = class AssetSubcategoriesController {
             const decrypted_system_user_id = (0, crypto_utils_1.decrypt)(system_user_id.toString());
             const userId = await this.assetSubcategoriesService.getUserByPublicID(Number(decrypted_system_user_id));
             dto.added_by = userId;
-            const result = await this.assetSubcategoriesService.createNewAssetSubCategory(dto);
+            const result = await this.assetSubcategoriesService.createNewAssetSubCategory(dto, req?.authContext?.organizationId);
             return res.status(result.status).json(result);
         }
         catch (error) {
@@ -166,7 +168,7 @@ let AssetSubcategoriesController = class AssetSubcategoriesController {
     }
     async updateSubCategoryData(updateItemDto, req, res) {
         try {
-            const updatedItem = await this.assetSubcategoriesService.updateSubCategoryData(updateItemDto);
+            const updatedItem = await this.assetSubcategoriesService.updateSubCategoryData(updateItemDto, req?.authContext?.organizationId);
             return res.status(common_1.HttpStatus.OK).json({
                 status: common_1.HttpStatus.OK,
                 message: 'SubCategory updated successfully',
@@ -176,16 +178,16 @@ let AssetSubcategoriesController = class AssetSubcategoriesController {
         catch (error) {
             return res.status(error.status || common_1.HttpStatus.INTERNAL_SERVER_ERROR).json({
                 status: error.status || common_1.HttpStatus.INTERNAL_SERVER_ERROR,
-                message: error.message,
+                message: (0, safe_error_message_1.safeErrorMessage)(error),
             });
         }
     }
-    async bulkDeleteSubCategories(subCategoryIds, res) {
+    async bulkDeleteSubCategories(subCategoryIds, req, res) {
         try {
             if (!Array.isArray(subCategoryIds) || subCategoryIds.length === 0) {
                 throw new common_1.BadRequestException('No subcategory IDs provided for deletion.');
             }
-            const result = await this.assetSubcategoriesService.bulkDeleteSubCategories(subCategoryIds);
+            const result = await this.assetSubcategoriesService.bulkDeleteSubCategories(subCategoryIds, req?.authContext?.organizationId);
             return res.status(common_1.HttpStatus.OK).json({
                 status: common_1.HttpStatus.OK,
                 message: 'Subcategories deleted successfully',
@@ -196,7 +198,7 @@ let AssetSubcategoriesController = class AssetSubcategoriesController {
             console.error('Bulk Delete Error:', error);
             return res.status(common_1.HttpStatus.BAD_REQUEST).json({
                 status: common_1.HttpStatus.BAD_REQUEST,
-                message: error.message || 'Error occurred while deleting subcategories',
+                message: (0, safe_error_message_1.safeErrorMessage)(error, 'Error occurred while deleting subcategories'),
                 details: error.response?.details || null,
             });
         }
@@ -219,6 +221,7 @@ let AssetSubcategoriesController = class AssetSubcategoriesController {
 exports.AssetSubcategoriesController = AssetSubcategoriesController;
 __decorate([
     (0, common_1.Post)('move-subcategory'),
+    (0, require_permission_decorator_1.RequirePermission)('Item Settings', 'EDIT', 'Items'),
     __param(0, (0, common_1.Body)('main_category_id')),
     __param(1, (0, common_1.Body)('sub_category_id')),
     __metadata("design:type", Function),
@@ -266,6 +269,7 @@ __decorate([
 ], AssetSubcategoriesController.prototype, "findAll", null);
 __decorate([
     (0, common_1.Post)('insert-new-asset-subcategory'),
+    (0, require_permission_decorator_1.RequirePermission)('Item Settings', 'ADD', 'Items'),
     (0, common_1.UseGuards)(api_key_guard_1.ApiKeyGuard, jwt_auth_guard_1.JwtAuthGuard),
     __param(0, (0, common_1.Body)()),
     __param(1, (0, common_1.Req)()),
@@ -276,6 +280,7 @@ __decorate([
 ], AssetSubcategoriesController.prototype, "createNewAssetItem", null);
 __decorate([
     (0, common_1.Post)('activate-subcategories'),
+    (0, require_permission_decorator_1.RequirePermission)('Item Settings', 'TOGGLE', 'Items'),
     (0, common_1.UseGuards)(api_key_guard_1.ApiKeyGuard, jwt_auth_guard_1.JwtAuthGuard),
     __param(0, (0, common_1.Body)('sub_category_ids')),
     __metadata("design:type", Function),
@@ -284,6 +289,7 @@ __decorate([
 ], AssetSubcategoriesController.prototype, "activateSubCategories", null);
 __decorate([
     (0, common_1.Post)('deactivate-subcategories'),
+    (0, require_permission_decorator_1.RequirePermission)('Item Settings', 'TOGGLE', 'Items'),
     (0, common_1.UseGuards)(api_key_guard_1.ApiKeyGuard, jwt_auth_guard_1.JwtAuthGuard),
     __param(0, (0, common_1.Body)('sub_category_ids')),
     __metadata("design:type", Function),
@@ -301,6 +307,7 @@ __decorate([
 ], AssetSubcategoriesController.prototype, "generateSubcategoryTemplateController", null);
 __decorate([
     (0, common_1.Post)('bulkSubcategories'),
+    (0, require_permission_decorator_1.RequirePermission)('Item Settings', 'ADD', 'Items'),
     (0, common_1.UseGuards)(api_key_guard_1.ApiKeyGuard, jwt_auth_guard_1.JwtAuthGuard),
     __param(0, (0, common_1.Body)()),
     __param(1, (0, common_1.Req)()),
@@ -319,6 +326,7 @@ __decorate([
 ], AssetSubcategoriesController.prototype, "fetchSingleAssetSubCategoryData", null);
 __decorate([
     (0, common_1.Post)('update-asset-subcategory'),
+    (0, require_permission_decorator_1.RequirePermission)('Item Settings', 'EDIT', 'Items'),
     (0, common_1.UseGuards)(api_key_guard_1.ApiKeyGuard, jwt_auth_guard_1.JwtAuthGuard),
     __param(0, (0, common_1.Body)()),
     __param(1, (0, common_1.Req)()),
@@ -329,11 +337,13 @@ __decorate([
 ], AssetSubcategoriesController.prototype, "updateSubCategoryData", null);
 __decorate([
     (0, common_1.Post)('bulkDeleteSubCategories'),
+    (0, require_permission_decorator_1.RequirePermission)('Item Settings', 'DELETE', 'Items'),
     (0, common_1.UseGuards)(api_key_guard_1.ApiKeyGuard, jwt_auth_guard_1.JwtAuthGuard),
     __param(0, (0, common_1.Body)('sub_category_ids')),
-    __param(1, (0, common_1.Res)()),
+    __param(1, (0, common_1.Req)()),
+    __param(2, (0, common_1.Res)()),
     __metadata("design:type", Function),
-    __metadata("design:paramtypes", [Array, Object]),
+    __metadata("design:paramtypes", [Array, Object, Object]),
     __metadata("design:returntype", Promise)
 ], AssetSubcategoriesController.prototype, "bulkDeleteSubCategories", null);
 __decorate([

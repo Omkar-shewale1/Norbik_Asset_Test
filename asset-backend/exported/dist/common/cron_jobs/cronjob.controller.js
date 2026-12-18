@@ -13,6 +13,7 @@ exports.MaintenanceCronController = void 0;
 const common_1 = require("@nestjs/common");
 const api_key_guard_1 = require("../../auth/api-key.guard");
 const jwt_auth_guard_1 = require("../../auth/jwt-auth.guard");
+const super_admin_guard_1 = require("../../auth/super-admin.guard");
 const cronjob_service_1 = require("./cronjob.service");
 let MaintenanceCronController = class MaintenanceCronController {
     constructor(maintenanceCronService) {
@@ -47,7 +48,7 @@ __decorate([
     __metadata("design:returntype", Promise)
 ], MaintenanceCronController.prototype, "handleExpiredInvitations", null);
 exports.MaintenanceCronController = MaintenanceCronController = __decorate([
-    (0, common_1.UseGuards)(api_key_guard_1.ApiKeyGuard, jwt_auth_guard_1.JwtAuthGuard),
+    (0, common_1.UseGuards)(api_key_guard_1.ApiKeyGuard, jwt_auth_guard_1.JwtAuthGuard, super_admin_guard_1.SuperAdminGuard),
     (0, common_1.Controller)('cron'),
     __metadata("design:paramtypes", [cronjob_service_1.MaintenanceCronService])
 ], MaintenanceCronController);

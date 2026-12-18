@@ -24,6 +24,7 @@ const discovery_permissions_1 = require("../rbac/discovery-permissions");
 const agent_repository_1 = require("../store/agent.repository");
 const deployment_service_1 = require("./deployment.service");
 const target_resolver_1 = require("./target.resolver");
+const safe_error_message_1 = require("../../common/errors/safe-error-message");
 let DeploymentController = class DeploymentController {
     constructor(deployments, targets, agents, audit, requestContext) {
         this.deployments = deployments;
@@ -43,7 +44,7 @@ let DeploymentController = class DeploymentController {
             return { status: true, ...(await this.deployments.list(this.resolveSchema(), { status, limit: limit ? Number(limit) : undefined, offset: offset ? Number(offset) : undefined })) };
         }
         catch (error) {
-            return { status: false, message: 'Failed to list deployments', error: error?.message ?? String(error), deployments: [], total: 0 };
+            return { status: false, message: 'Failed to list deployments', error: (0, safe_error_message_1.safeErrorMessage)(error), deployments: [], total: 0 };
         }
     }
     async preview(body) {

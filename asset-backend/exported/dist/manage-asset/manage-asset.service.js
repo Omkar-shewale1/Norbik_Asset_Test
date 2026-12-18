@@ -66,6 +66,7 @@ const asset_notification_id_1 = require("../common/notifications/asset-notificat
 const notifications_helper_1 = require("../common/notifications/notifications.helper");
 const location_transfers_entity_1 = require("../location-transfer/entities/location-transfers.entity");
 const XlsxPopulate = __importStar(require("xlsx-populate"));
+const excel_export_formatting_1 = require("../common/excel/excel-export-formatting");
 const maintenance_entity_1 = require("./entities/maintenance.entity");
 const scrap_entity_1 = require("./entities/scrap.entity");
 const asset_depreciation_service_1 = require("../asset-depreciation/asset-depreciation.service");
@@ -80,6 +81,8 @@ const keyset_pagination_1 = require("../common/pagination/keyset-pagination");
 const redis_service_1 = require("../common/redis/redis.service");
 const locations_entity_1 = require("../organizational-profile/entity/locations.entity");
 const cache_service_helper_1 = require("../utils/cache-service-helper");
+const safe_error_message_1 = require("../common/errors/safe-error-message");
+const ASSET_CODE_NATURAL = "REGEXP_REPLACE(COALESCE(serial.system_code, ''), '[0-9]+', '', 'g') || LPAD(COALESCE(NULLIF(REGEXP_REPLACE(COALESCE(serial.system_code, ''), '[^0-9]', '', 'g'), ''), '0'), 18, '0')";
 let ManageAssetService = class ManageAssetService {
     constructor(mailConfigService, mailService, dataSource, redisService, assetEventsService, notificationHelper, userRepository, assetDatumRepo, stockRepo, assetStockSerials, assetMappingRepo, assetMaintenanceRepo, assetScrapRepo, locationTransfer, assetWorkingStatusRepo, assetProcurementItemRepo, assetProcurementRepo, requestContext, stockSummaryRefresh, depViewService, stocksService, assetRelationshipHookService) {
         this.mailConfigService = mailConfigService;
@@ -130,6 +133,16 @@ let ManageAssetService = class ManageAssetService {
         else {
             return userExists.user_id;
         }
+    }
+    async isRecordInBranch(repo, alias, idColumn, id, entityKey, branchIds = []) {
+        if (!branchIds?.length)
+            return true;
+        let qb = repo
+            .createQueryBuilder(alias)
+            .where(`${alias}.${idColumn} = :id`, { id })
+            .andWhere(`${alias}.is_deleted = :deleted`, { deleted: 0 });
+        qb = (0, branch_access_1.applyBranchFilter)({ qb, entityKey, branchIds });
+        return (await qb.getCount()) > 0;
     }
     async generateMaintenanceRefId(manager) {
         const lastRecord = await manager
@@ -415,14 +428,25 @@ let ManageAssetService = class ManageAssetService {
             }
         }
     }
-    async getAllMaintenance(dto) {
+    async getAllMaintenance(dto, branchIds = []) {
         console.log("MAINTENANCE DTO", dto);
         try {
             const d = dto;
             const limit = Math.min(Math.max(Number(dto.pagination?.limit || 10), 1), 100);
             const searchArray = dto.search || [];
             const filters = dto.filters || [];
-            const sortArray = dto.sort || [];
+            const MAINTENANCE_SORT_ALIASES = {
+                maintenanceRefId: 'maintenance_ref_id',
+                asset: 'asset_title',
+                serial: 'stock_serials',
+                type: 'maintenance_type',
+                technician: 'managed_by',
+                cost: 'cost_sort',
+                working_condition_id: 'status_sort',
+            };
+            const sortArray = (dto.sort || []).map((s) => MAINTENANCE_SORT_ALIASES[s?.column]
+                ? { ...s, column: MAINTENANCE_SORT_ALIASES[s.column] }
+                : s);
             const knownTotalRaw = dto?.knownTotal ?? dto?.known_total;
             const knownTotalVal = knownTotalRaw != null && !Number.isNaN(Number(knownTotalRaw)) ? Number(knownTotalRaw) : null;
             const cursorToken = typeof d.cursor === 'string' ? d.cursor : null;
@@ -431,8 +455,8 @@ let ManageAssetService = class ManageAssetService {
             if (jumpToLast) {
                 dto.isLastPageMode = true;
             }
-            const jumpPage = d.page ? Number(d.page) : undefined;
-            const usingOffset = !!jumpPage && jumpPage > 1 && !jumpToLast;
+            let jumpPage = d.page ? Number(d.page) : undefined;
+            let usingOffset = !!jumpPage && jumpPage > 1 && !jumpToLast;
             const cacheKey = (0, cache_service_helper_1.buildListCacheKey)({
                 prefix: 'maintenance-list',
                 dto: dto,
@@ -453,7 +477,7 @@ let ManageAssetService = class ManageAssetService {
                     const value = s.values.join(' ');
                     qb.andWhere(`(
             m.maintenance_ref_id ILIKE :s${index}
-            OR a.asset_title ILIKE :s${index}
+            OR COALESCE(NULLIF(TRIM(serial.asset_serial_title), ''), a.asset_title) ILIKE :s${index}
             OR serial.stock_serials ILIKE :s${index}
             OR serial.system_code ILIKE :s${index}
             OR m.maintenance_type ILIKE :s${index}
@@ -495,7 +519,9 @@ let ManageAssetService = class ManageAssetService {
             });
             const countQb = buildJoins(this.assetMaintenanceRepo.createQueryBuilder('m'));
             applySearchAndFilters(countQb);
+            (0, branch_access_1.applyBranchFilter)({ qb: countQb, entityKey: 'AssetMaintenance', branchIds });
             const qb = buildJoins(this.assetMaintenanceRepo.createQueryBuilder('m'));
+            (0, branch_access_1.applyBranchFilter)({ qb, entityKey: 'AssetMaintenance', branchIds });
             qb.select([
                 'm.maintenance_id AS maintenance_id',
                 'm.maintenance_ref_id AS maintenance_ref_id',
@@ -511,7 +537,7 @@ let ManageAssetService = class ManageAssetService {
                 'm.location AS location_id',
                 'm.asset_working_condition_id AS asset_working_condition_id',
                 'CAST(m.created_at AS TEXT) AS created_at',
-                "COALESCE(NULLIF(serial.asset_serial_title, ''), a.asset_title) AS asset_title",
+                "COALESCE(NULLIF(TRIM(serial.asset_serial_title), ''), a.asset_title) AS asset_title",
                 'a.asset_id AS asset_id',
                 'serial.stock_serials AS stock_serials',
                 'serial.system_code AS system_code',
@@ -521,6 +547,8 @@ let ManageAssetService = class ManageAssetService {
                 'serial.working_status_type_id AS working_status_type_id',
                 'status.status_type_name AS status_type_name',
                 'working.working_status_type_name AS working_status_type_name',
+                `COALESCE(m.actual_cost, m.estimated_cost) AS cost_sort`,
+                `(SELECT wst.working_status_type_name FROM asset_working_status_types wst WHERE wst.working_status_type_id = serial.working_status_type_id) AS status_sort`,
             ]);
             applySearchAndFilters(qb);
             qb.groupBy(`
@@ -541,9 +569,12 @@ let ManageAssetService = class ManageAssetService {
                 scheduled_date: 'm.scheduled_date',
                 managed_by: 'm.managed_by',
                 priority: 'm.priority',
-                location: 'm.location',
-                asset_title: 'a.asset_title',
+                location: 'loc.location_name',
+                asset_title: `COALESCE(NULLIF(TRIM(serial.asset_serial_title), ''), a.asset_title)`,
                 system_code: 'serial.system_code',
+                stock_serials: 'serial.stock_serials',
+                cost_sort: 'COALESCE(m.actual_cost, m.estimated_cost)',
+                status_sort: `(SELECT wst.working_status_type_name FROM asset_working_status_types wst WHERE wst.working_status_type_id = serial.working_status_type_id)`,
                 created_at: 'm.created_at',
             };
             const idColumn = 'maintenance_id';
@@ -558,7 +589,7 @@ let ManageAssetService = class ManageAssetService {
             if (jumpToLast) {
                 plan = (0, keyset_pagination_1.buildKeyset)({
                     qb, columnMap: sortableMap, sort: sortArray, defaultSort,
-                    idColumn, idDbColumn, cursor: null, direction: 'prev', timestampSort,
+                    idColumn, idDbColumn, cursor: null, direction: 'next', timestampSort,
                 });
             }
             else if (usingOffset) {
@@ -574,9 +605,14 @@ let ManageAssetService = class ManageAssetService {
                     idColumn, idDbColumn, cursor: cursorToken, direction, timestampSort,
                 });
             }
-            const countKey = 'maintenance-count:' + JSON.stringify({ search: searchArray, filters });
+            const countKey = 'maintenance-count:' + JSON.stringify({ search: searchArray, filters, branchIds: [...branchIds].sort() });
             const total = await (0, keyset_pagination_1.getCachedCount)(this.redisService, countKey, async () => countQb.getCount(), 30, knownTotalVal);
             const totalPages = total > 0 ? Math.max(1, Math.ceil(total / limit)) : 1;
+            if (jumpToLast) {
+                jumpPage = totalPages;
+                usingOffset = true;
+                (0, keyset_pagination_1.applyOffsetRaw)(qb, jumpPage, limit);
+            }
             const rawRows = usingOffset
                 ? await qb.getRawMany()
                 : await qb.limit(limit + 1).getRawMany();
@@ -620,7 +656,7 @@ let ManageAssetService = class ManageAssetService {
                 message: data.length
                     ? 'Maintenance fetched successfully'
                     : 'No records found',
-                data,
+                data: data.map(({ cost_sort, status_sort, ...row }) => row),
                 meta,
             };
             await this.redisService.set(cacheKey, response, 30);
@@ -631,8 +667,15 @@ let ManageAssetService = class ManageAssetService {
             throw error;
         }
     }
-    async getSingleMaintenance(maintenance_id) {
+    async getSingleMaintenance(maintenance_id, branchIds = []) {
         try {
+            if (!(await this.isRecordInBranch(this.assetMaintenanceRepo, 'm', 'maintenance_id', Number(maintenance_id), 'AssetMaintenance', branchIds))) {
+                return {
+                    status: 404,
+                    message: `No maintenance found for ID ${maintenance_id}`,
+                    data: null,
+                };
+            }
             const maintenance = await this.assetMaintenanceRepo
                 .createQueryBuilder('m')
                 .where('m.is_deleted = :deleted', { deleted: 0 })
@@ -676,11 +719,11 @@ let ManageAssetService = class ManageAssetService {
             return {
                 status: 500,
                 message: 'An error occurred while fetching maintenance',
-                error: error.message,
+                error: (0, safe_error_message_1.safeErrorMessage)(error),
             };
         }
     }
-    async updateMaintenance(payload, schema) {
+    async updateMaintenance(payload, schema, branchIds = []) {
         const queryRunner = this.dataSource.createQueryRunner();
         await queryRunner.connect();
         let isTransactionStarted = false;
@@ -693,7 +736,8 @@ let ManageAssetService = class ManageAssetService {
             const maintenance = await queryRunner.manager.findOne(maintenance_entity_1.AssetMaintenance, {
                 where: { maintenance_id, is_deleted: 0 },
             });
-            if (!maintenance) {
+            if (!maintenance ||
+                !(await this.isRecordInBranch(this.assetMaintenanceRepo, 'm', 'maintenance_id', Number(maintenance_id), 'AssetMaintenance', branchIds))) {
                 if (isTransactionStarted)
                     await queryRunner.rollbackTransaction();
                 return {
@@ -854,13 +898,13 @@ let ManageAssetService = class ManageAssetService {
             if (isTransactionStarted) {
                 await queryRunner.rollbackTransaction();
             }
-            throw new common_1.HttpException(error.message || 'Failed to update maintenance', common_1.HttpStatus.INTERNAL_SERVER_ERROR);
+            throw new common_1.HttpException((0, safe_error_message_1.safeErrorMessage)(error, 'Failed to update maintenance'), common_1.HttpStatus.INTERNAL_SERVER_ERROR);
         }
         finally {
             await queryRunner.release();
         }
     }
-    async updateMaintenanceStatus(payload, schema) {
+    async updateMaintenanceStatus(payload, schema, branchIds = []) {
         const queryRunner = this.dataSource.createQueryRunner();
         await queryRunner.connect();
         let isTransactionStarted = false;
@@ -877,7 +921,8 @@ let ManageAssetService = class ManageAssetService {
                     is_deleted: 0,
                 },
             });
-            if (!maintenance) {
+            if (!maintenance ||
+                !(await this.isRecordInBranch(this.assetMaintenanceRepo, 'm', 'maintenance_id', Number(maintenance_id), 'AssetMaintenance', branchIds))) {
                 if (isTransactionStarted) {
                     await queryRunner.rollbackTransaction();
                 }
@@ -1111,7 +1156,7 @@ let ManageAssetService = class ManageAssetService {
             return {
                 status: 500,
                 message: 'Failed to update maintenance status',
-                error: error.message,
+                error: (0, safe_error_message_1.safeErrorMessage)(error),
             };
         }
         finally {
@@ -1404,7 +1449,7 @@ let ManageAssetService = class ManageAssetService {
         this.refreshStockSummaryFromContext();
         return scrapResult;
     }
-    async getAllScrap(dto) {
+    async getAllScrap(dto, branchIds = []) {
         console.log("SCRAP DTO", dto);
         try {
             const d = dto;
@@ -1420,8 +1465,8 @@ let ManageAssetService = class ManageAssetService {
             if (jumpToLast) {
                 dto.isLastPageMode = true;
             }
-            const jumpPage = d.page ? Number(d.page) : undefined;
-            const usingOffset = !!jumpPage && jumpPage > 1 && !jumpToLast;
+            let jumpPage = d.page ? Number(d.page) : undefined;
+            let usingOffset = !!jumpPage && jumpPage > 1 && !jumpToLast;
             const cacheKey = (0, cache_service_helper_1.buildListCacheKey)({
                 prefix: 'scrap-list',
                 dto: dto,
@@ -1442,7 +1487,7 @@ let ManageAssetService = class ManageAssetService {
                     const value = s.values.join(' ');
                     qb.andWhere(`(
             s.scrap_ref_id ILIKE :s${index}
-            OR asset.asset_title ILIKE :s${index}
+            OR COALESCE(NULLIF(TRIM(serial.asset_serial_title), ''), asset.asset_title) ILIKE :s${index}
             OR serial.stock_serials ILIKE :s${index}
             OR serial.system_code ILIKE :s${index}
             OR s.scrap_reason ILIKE :s${index}
@@ -1479,7 +1524,9 @@ let ManageAssetService = class ManageAssetService {
                 .where('s.is_deleted = :deleted', { deleted: 0 });
             const countQb = buildJoins(this.assetScrapRepo.createQueryBuilder('s'));
             applySearchAndFilters(countQb);
+            (0, branch_access_1.applyBranchFilter)({ qb: countQb, entityKey: 'AssetScrap', branchIds });
             const qb = buildJoins(this.assetScrapRepo.createQueryBuilder('s'));
+            (0, branch_access_1.applyBranchFilter)({ qb, entityKey: 'AssetScrap', branchIds });
             qb.select([
                 's.scrap_id AS scrap_id',
                 's.scrap_ref_id AS scrap_ref_id',
@@ -1491,7 +1538,7 @@ let ManageAssetService = class ManageAssetService {
                 's.approved_by AS approved_by',
                 'CAST(s.created_at AS TEXT) AS created_at',
                 'CAST(s.updated_at AS TEXT) AS updated_at',
-                "COALESCE(NULLIF(serial.asset_serial_title, ''), asset.asset_title) AS asset_title",
+                "COALESCE(NULLIF(TRIM(serial.asset_serial_title), ''), asset.asset_title) AS asset_title",
                 'asset.asset_id AS asset_id',
                 'serial.stock_serials AS stock_serials',
                 'serial.system_code AS system_code',
@@ -1517,19 +1564,20 @@ let ManageAssetService = class ManageAssetService {
       working.working_status_type_name,
       working.working_status_color
     `);
+            const ASSET_DISPLAY_NAME = "LOWER(COALESCE(NULLIF(TRIM(serial.asset_serial_title), ''), asset.asset_title))";
             const sortableMap = {
                 scrap_id: 's.scrap_id',
                 scrapId: 's.scrap_id',
                 scrap_ref_id: 's.scrap_ref_id',
                 scrapRefId: 's.scrap_ref_id',
-                asset_code: 'serial.system_code',
-                assetCode: 'serial.system_code',
-                system_code: 'serial.system_code',
-                systemCode: 'serial.system_code',
-                asset_name: 'asset.asset_title',
-                assetName: 'asset.asset_title',
-                asset_title: 'asset.asset_title',
-                asset: 'asset.asset_title',
+                asset_code: ASSET_CODE_NATURAL,
+                assetCode: ASSET_CODE_NATURAL,
+                system_code: ASSET_CODE_NATURAL,
+                systemCode: ASSET_CODE_NATURAL,
+                asset_name: ASSET_DISPLAY_NAME,
+                assetName: ASSET_DISPLAY_NAME,
+                asset_title: ASSET_DISPLAY_NAME,
+                asset: ASSET_DISPLAY_NAME,
                 scrap_reason: 's.scrap_reason',
                 scrapReason: 's.scrap_reason',
                 reason: 's.scrap_reason',
@@ -1558,7 +1606,7 @@ let ManageAssetService = class ManageAssetService {
             if (jumpToLast) {
                 plan = (0, keyset_pagination_1.buildKeyset)({
                     qb, columnMap: sortableMap, sort: sortArray, defaultSort,
-                    idColumn, idDbColumn, cursor: null, direction: 'prev', timestampSort,
+                    idColumn, idDbColumn, cursor: null, direction: 'next', timestampSort,
                 });
             }
             else if (usingOffset) {
@@ -1574,12 +1622,22 @@ let ManageAssetService = class ManageAssetService {
                     idColumn, idDbColumn, cursor: cursorToken, direction, timestampSort,
                 });
             }
-            const countKey = 'scrap-count:' + JSON.stringify({ search: searchArray, filters });
+            const countKey = 'scrap-count:' + JSON.stringify({ search: searchArray, filters, branchIds: [...branchIds].sort() });
             const total = await (0, keyset_pagination_1.getCachedCount)(this.redisService, countKey, async () => countQb.getCount(), 30, knownTotalVal);
             const totalPages = total > 0 ? Math.max(1, Math.ceil(total / limit)) : 1;
+            if (jumpToLast) {
+                jumpPage = totalPages;
+                usingOffset = true;
+                (0, keyset_pagination_1.applyOffsetRaw)(qb, jumpPage, limit);
+            }
+            qb.addSelect(sortableMap[plan.sortColumn], 'ks_sort_value');
             const rawRows = usingOffset
                 ? await qb.getRawMany()
                 : await qb.limit(limit + 1).getRawMany();
+            rawRows.forEach((r) => {
+                if (r[plan.sortColumn] === undefined)
+                    r[plan.sortColumn] = r.ks_sort_value;
+            });
             const mapRow = (record) => ({
                 id: record.scrap_id?.toString() || '',
                 scrapRefId: record.scrap_ref_id || '',
@@ -1654,8 +1712,15 @@ let ManageAssetService = class ManageAssetService {
             throw error;
         }
     }
-    async getSingleScrap(scrap_id) {
+    async getSingleScrap(scrap_id, branchIds = []) {
         try {
+            if (!(await this.isRecordInBranch(this.assetScrapRepo, 's', 'scrap_id', Number(scrap_id), 'AssetScrap', branchIds))) {
+                return {
+                    status: 404,
+                    message: `No scrap record found for ID ${scrap_id}`,
+                    data: null,
+                };
+            }
             const scrap = await this.assetScrapRepo
                 .createQueryBuilder('s')
                 .where('s.is_deleted = :deleted', { deleted: 0 })
@@ -1684,11 +1749,11 @@ let ManageAssetService = class ManageAssetService {
             return {
                 status: 500,
                 message: 'An error occurred while fetching scrap details',
-                error: error.message,
+                error: (0, safe_error_message_1.safeErrorMessage)(error),
             };
         }
     }
-    async updateScrap(payload, schema) {
+    async updateScrap(payload, schema, branchIds = []) {
         const queryRunner = this.dataSource.createQueryRunner();
         await queryRunner.connect();
         console.log("POINT:1", payload);
@@ -1701,7 +1766,8 @@ let ManageAssetService = class ManageAssetService {
                 const scrap = await queryRunner.manager.findOne(scrap_entity_1.AssetScrap, {
                     where: { scrap_id },
                 });
-                if (!scrap) {
+                if (!scrap ||
+                    !(await this.isRecordInBranch(this.assetScrapRepo, 's', 'scrap_id', Number(scrap_id), 'AssetScrap', branchIds))) {
                     await queryRunner.rollbackTransaction();
                     return {
                         status: 404,
@@ -1758,13 +1824,13 @@ let ManageAssetService = class ManageAssetService {
                 setIfPresent('scrap_reason', currentDto.reason);
                 setIfPresent('asset_working_condition_id', currentDto.condition);
                 setIfPresent('disposal_method', currentDto.disposalMethod);
-                setIfPresent('pickup_date', currentDto.pickupDate);
+                setIfPresent('pickup_date', currentDto.pickupDate ?? currentDto.pickup_date);
                 setIfPresent('scrap_value', currentDto.scrapValue);
                 setIfPresent('reference_invoice_no', currentDto.referenceInvoiceNo);
                 setIfPresent('certificate_of_disposal', currentDto.certificateOfDisposal);
                 setIfPresent('donated_to', currentDto.donatedTo);
-                setIfPresent('donation_asset_condition', currentDto.donation_asset_condition ?? currentDto.assetCondition);
-                setIfPresent('handover_date', currentDto.handoverDate);
+                setIfPresent('donation_asset_condition', currentDto.donationAssetCondition ?? currentDto.donation_asset_condition);
+                setIfPresent('handover_date', currentDto.handoverDate ?? currentDto.handover_date);
                 setIfPresent('asset_condition', currentDto.assetCondition);
                 setIfPresent('donation_letter_no', currentDto.donationLetterNo);
                 setIfPresent('authorization_approval', currentDto.authorizationApproval);
@@ -1864,7 +1930,7 @@ let ManageAssetService = class ManageAssetService {
             return {
                 status: 500,
                 message: 'Failed to update scrap record',
-                error: error.message,
+                error: (0, safe_error_message_1.safeErrorMessage)(error),
             };
         }
         finally {
@@ -1908,13 +1974,14 @@ let ManageAssetService = class ManageAssetService {
             console.error(`Failed scrap notification for ${payload.scrapRefId}:`, err);
         }
     }
-    async updateScrapStatus(payload) {
+    async updateScrapStatus(payload, branchIds = []) {
         try {
             const { scrap_id, status_id, schema, login_user_id } = payload;
             const scrap = await this.assetScrapRepo.findOne({
                 where: { scrap_id },
             });
-            if (!scrap) {
+            if (!scrap ||
+                !(await this.isRecordInBranch(this.assetScrapRepo, 's', 'scrap_id', Number(scrap_id), 'AssetScrap', branchIds))) {
                 return {
                     status: 404,
                     message: `Scrap record not found for ID ${scrap_id}`,
@@ -1978,7 +2045,7 @@ let ManageAssetService = class ManageAssetService {
             return {
                 status: 500,
                 message: 'Failed to update scrap status',
-                error: error.message,
+                error: (0, safe_error_message_1.safeErrorMessage)(error),
             };
         }
     }
@@ -2035,17 +2102,19 @@ let ManageAssetService = class ManageAssetService {
             return {
                 status: 500,
                 message: 'Failed to mark overdue maintenance',
-                error: error.message,
+                error: (0, safe_error_message_1.safeErrorMessage)(error),
             };
         }
         finally {
             await queryRunner.release();
         }
     }
-    async manageAssetsSidebarCount(branchIds = []) {
+    async manageAssetsSidebarCount(branchIds = [], schema, loginUserId) {
         console.log("manageAssetsSidebarCount:POINT:1");
         try {
-            const cacheKey = `sidebar-count:${branchIds.sort().join(',')}`;
+            const cacheKey = `sidebar-count:${schema ?? 'none'}:${[...branchIds]
+                .sort((a, b) => a - b)
+                .join(',')}`;
             const cached = await this.redisService.get(cacheKey);
             if (cached) {
                 console.log('SIDE BAR COUNT:REDIS HIT');
@@ -2089,18 +2158,18 @@ let ManageAssetService = class ManageAssetService {
                 branchIds,
             });
             const scrapPending = await scrapQb.getCount();
-            let renewalQb = this.assetProcurementRepo
-                .createQueryBuilder('p')
-                .leftJoin('asset_procurement_items', 'api', 'api.procurement_id = p.procurement_id')
-                .where('p.renewal_status = :status', {
-                status: 22,
-            });
-            renewalQb = (0, branch_access_1.applyBranchFilter)({
-                qb: renewalQb,
-                entityKey: 'AssetProcurementItem',
-                branchIds,
-            });
-            const renewalPending = await renewalQb.getCount();
+            if (!schema) {
+                throw new Error('Schema missing for sidebar renewal count');
+            }
+            const renewalList = await this.stocksService.getRenewalSoftwares({
+                schema,
+                login_user_id: loginUserId,
+                search: [],
+                filters: [],
+                sort: [],
+                pagination: { page: 1, limit: 1 },
+            }, branchIds);
+            const renewalPending = Number(renewalList?.meta?.total ?? 0);
             const totalPending = transferPending +
                 repairPending +
                 scrapPending +
@@ -2124,11 +2193,11 @@ let ManageAssetService = class ManageAssetService {
             return {
                 status: 500,
                 message: 'Failed to fetch manage asset sidebar counts',
-                error: error.message,
+                error: (0, safe_error_message_1.safeErrorMessage)(error),
             };
         }
     }
-    async exportMaintenanceToExcel(dto) {
+    async exportMaintenanceToExcel(dto, branchIds = []) {
         try {
             const searchArray = dto.search || [];
             const filters = dto.filters || [];
@@ -2143,7 +2212,7 @@ let ManageAssetService = class ManageAssetService {
                     const value = s.values.join(' ');
                     qb.andWhere(`(
             m.maintenance_ref_id ILIKE :s${index}
-            OR a.asset_title ILIKE :s${index}
+            OR COALESCE(NULLIF(TRIM(serial.asset_serial_title), ''), a.asset_title) ILIKE :s${index}
             OR serial.stock_serials ILIKE :s${index}
             OR serial.system_code ILIKE :s${index}
             OR m.maintenance_type ILIKE :s${index}
@@ -2184,6 +2253,7 @@ let ManageAssetService = class ManageAssetService {
                 completed: 10,
             });
             const qb = buildJoins(this.assetMaintenanceRepo.createQueryBuilder('m'));
+            (0, branch_access_1.applyBranchFilter)({ qb, entityKey: 'AssetMaintenance', branchIds });
             qb.select([
                 'm.maintenance_id AS maintenance_id',
                 'm.maintenance_ref_id AS maintenance_ref_id',
@@ -2196,7 +2266,7 @@ let ManageAssetService = class ManageAssetService {
                 'm.estimated_cost AS estimated_cost',
                 'm.priority AS priority',
                 'loc.location_name AS location',
-                "COALESCE(NULLIF(serial.asset_serial_title, ''), a.asset_title) AS asset_title",
+                "COALESCE(NULLIF(TRIM(serial.asset_serial_title), ''), a.asset_title) AS asset_title",
                 'serial.stock_serials AS stock_serials',
                 'serial.system_code AS system_code',
                 'working.working_status_type_name AS working_status_type_name',
@@ -2214,8 +2284,10 @@ let ManageAssetService = class ManageAssetService {
         m.maintenance_id, m.maintenance_ref_id, m.maintenance_type,
         m.scheduled_date, m.started_at, m.completed_at, m.managed_by, m.actual_cost, m.estimated_cost,
         m.priority, loc.location_name, a.asset_title, serial.stock_serials,
-        serial.system_code, working.working_status_type_name
+        serial.system_code, working.working_status_type_name, serial.asset_stocks_unique_id
       `);
+            const SERIAL_STATUS = `(SELECT wst.working_status_type_name FROM asset_working_status_types wst WHERE wst.working_status_type_id = serial.working_status_type_id)`;
+            qb.addSelect(SERIAL_STATUS, 'serial_status_name');
             const sortableMap = {
                 maintenance_id: 'm.maintenance_id',
                 maintenance_ref_id: 'm.maintenance_ref_id',
@@ -2227,21 +2299,23 @@ let ManageAssetService = class ManageAssetService {
                 managed_by: 'm.managed_by',
                 technician: 'm.managed_by',
                 priority: 'm.priority',
-                location: 'm.location',
-                asset_title: 'a.asset_title',
-                asset: 'a.asset_title',
+                location: 'loc.location_name',
+                asset_title: `COALESCE(NULLIF(TRIM(serial.asset_serial_title), ''), a.asset_title)`,
+                asset: `COALESCE(NULLIF(TRIM(serial.asset_serial_title), ''), a.asset_title)`,
                 system_code: 'serial.system_code',
                 serial: 'serial.stock_serials',
-                cost: 'COALESCE(m.actual_cost, m.estimated_cost, 0)',
-                status: 'working.working_status_type_name',
-                working_condition_id: 'm.asset_working_condition_id',
+                stock_serials: 'serial.stock_serials',
+                cost: 'COALESCE(m.actual_cost, m.estimated_cost)',
+                status: SERIAL_STATUS,
+                working_condition_id: SERIAL_STATUS,
                 created_at: 'm.created_at',
             };
-            if (sortArray.length > 0) {
-                sortArray.forEach((s) => {
-                    const dbCol = sortableMap[s.column] || s.column;
-                    qb.addOrderBy(dbCol, s.order?.toUpperCase() === 'DESC' ? 'DESC' : 'ASC');
+            const exportSorts = sortArray.filter((s) => sortableMap[s?.column]);
+            if (exportSorts.length > 0) {
+                exportSorts.forEach((s) => {
+                    qb.addOrderBy(sortableMap[s.column], s.order?.toUpperCase() === 'DESC' ? 'DESC' : 'ASC', s.order?.toUpperCase() === 'DESC' ? 'NULLS LAST' : 'NULLS FIRST');
                 });
+                qb.addOrderBy('m.maintenance_id', exportSorts[0].order?.toUpperCase() === 'DESC' ? 'DESC' : 'ASC');
             }
             else {
                 qb.addOrderBy('m.maintenance_id', 'DESC');
@@ -2291,11 +2365,12 @@ let ManageAssetService = class ManageAssetService {
                 sheet.cell(row, 10).value(item.priority && item.priority.trim()
                     ? item.priority.trim().charAt(0).toUpperCase() + item.priority.trim().slice(1).toLowerCase()
                     : '-');
-                sheet.cell(row, 11).value(item.working_status_type_name || '-');
+                sheet.cell(row, 11).value(item.serial_status_name || '-');
             });
             headers.forEach((_, i) => {
                 sheet.column(i + 1).width(Math.max(headers[i].length + 5, 12));
             });
+            (0, excel_export_formatting_1.formatExcelTable)(sheet);
             return await workbook.outputAsync();
         }
         catch (error) {
@@ -2303,7 +2378,7 @@ let ManageAssetService = class ManageAssetService {
             throw error;
         }
     }
-    async exportScrapToExcel(dto) {
+    async exportScrapToExcel(dto, branchIds = []) {
         try {
             const searchArray = dto.search || [];
             const filters = dto.filters || [];
@@ -2318,7 +2393,7 @@ let ManageAssetService = class ManageAssetService {
                     const value = s.values.join(' ');
                     qb.andWhere(`(
             s.scrap_ref_id ILIKE :s${index}
-            OR asset.asset_title ILIKE :s${index}
+            OR COALESCE(NULLIF(TRIM(serial.asset_serial_title), ''), asset.asset_title) ILIKE :s${index}
             OR serial.stock_serials ILIKE :s${index}
             OR serial.system_code ILIKE :s${index}
             OR s.scrap_reason ILIKE :s${index}
@@ -2354,6 +2429,7 @@ let ManageAssetService = class ManageAssetService {
                 .leftJoin('s.working_status_info', 'working')
                 .where('s.is_deleted = :deleted', { deleted: 0 });
             const qb = buildJoins(this.assetScrapRepo.createQueryBuilder('s'));
+            (0, branch_access_1.applyBranchFilter)({ qb, entityKey: 'AssetScrap', branchIds });
             qb.select([
                 's.scrap_id AS scrap_id',
                 's.scrap_ref_id AS scrap_ref_id',
@@ -2361,7 +2437,7 @@ let ManageAssetService = class ManageAssetService {
                 's.disposal_method AS disposal_method',
                 's.scrap_reason AS scrap_reason',
                 's.approved_by AS approved_by',
-                "COALESCE(NULLIF(serial.asset_serial_title, ''), asset.asset_title) AS asset_title",
+                "COALESCE(NULLIF(TRIM(serial.asset_serial_title), ''), asset.asset_title) AS asset_title",
                 'serial.stock_serials AS stock_serials',
                 'serial.system_code AS system_code',
                 'working.working_status_type_name AS working_status_type_name',
@@ -2377,22 +2453,23 @@ let ManageAssetService = class ManageAssetService {
             }
             qb.groupBy(`
         s.scrap_id, s.scrap_ref_id, s.scrap_date, s.disposal_method,
-        s.scrap_reason, s.approved_by, asset.asset_title, serial.stock_serials,
+        s.scrap_reason, s.approved_by, asset.asset_title, serial.stock_serials, serial.asset_serial_title,
         serial.system_code, working.working_status_type_name
       `);
+            const ASSET_DISPLAY_NAME = "LOWER(COALESCE(NULLIF(TRIM(serial.asset_serial_title), ''), asset.asset_title))";
             const sortableMap = {
                 scrap_id: 's.scrap_id',
                 scrapId: 's.scrap_id',
                 scrap_ref_id: 's.scrap_ref_id',
                 scrapRefId: 's.scrap_ref_id',
-                asset_code: 'serial.system_code',
-                assetCode: 'serial.system_code',
-                system_code: 'serial.system_code',
-                systemCode: 'serial.system_code',
-                asset_name: 'asset.asset_title',
-                assetName: 'asset.asset_title',
-                asset_title: 'asset.asset_title',
-                asset: 'asset.asset_title',
+                asset_code: ASSET_CODE_NATURAL,
+                assetCode: ASSET_CODE_NATURAL,
+                system_code: ASSET_CODE_NATURAL,
+                systemCode: ASSET_CODE_NATURAL,
+                asset_name: ASSET_DISPLAY_NAME,
+                assetName: ASSET_DISPLAY_NAME,
+                asset_title: ASSET_DISPLAY_NAME,
+                asset: ASSET_DISPLAY_NAME,
                 scrap_reason: 's.scrap_reason',
                 scrapReason: 's.scrap_reason',
                 reason: 's.scrap_reason',
@@ -2411,12 +2488,13 @@ let ManageAssetService = class ManageAssetService {
                 sortArray.forEach((s) => {
                     const dbCol = sortableMap[s.column] || sortableMap[s.column?.toLowerCase()] || null;
                     if (dbCol) {
-                        qb.addOrderBy(dbCol, s.order?.toUpperCase() === 'DESC' ? 'DESC' : 'ASC');
+                        qb.addOrderBy(dbCol, s.order?.toUpperCase() === 'DESC' ? 'DESC' : 'ASC', s.order?.toUpperCase() === 'DESC' ? 'NULLS LAST' : 'NULLS FIRST');
                     }
                     else {
                         console.warn(`Unmapped export sort column ignored: ${s.column}`);
                     }
                 });
+                qb.addOrderBy('s.scrap_id', sortArray[0]?.order?.toUpperCase() === 'DESC' ? 'DESC' : 'ASC');
             }
             else {
                 qb.addOrderBy('s.scrap_id', 'DESC');
@@ -2452,6 +2530,7 @@ let ManageAssetService = class ManageAssetService {
             headers.forEach((_, i) => {
                 sheet.column(i + 1).width(headers[i].length + 10);
             });
+            (0, excel_export_formatting_1.formatExcelTable)(sheet);
             return await workbook.outputAsync();
         }
         catch (error) {

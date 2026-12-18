@@ -19,7 +19,7 @@ export declare class AssetCategoriesService {
         value: number;
     }[]>;
     exportFilteredExcelFromFilters(searchQuery: string, customFilters: Record<string, any>): Promise<Buffer>;
-    create(createAssetCategoryDto: any): Promise<{
+    create(createAssetCategoryDto: any, verifiedOrgId?: number): Promise<{
         status: HttpStatus;
         message: string;
         data: {
@@ -41,8 +41,9 @@ export declare class AssetCategoriesService {
     countAll(): Promise<number>;
     findAll(): Promise<AssetCategory[]>;
     getDropdown(): Promise<AssetCategory[]>;
+    private getCategoryIdsWithAssetsUnscoped;
     deleteCategory(createAssetCategoryDto: CreateAssetCategoryDto): Promise<AssetCategory | "Category not found for deletion." | "Subcategory Exists! Unable to delete category.">;
-    bulkDeleteCategories(categoryIds: number[]): Promise<any>;
+    bulkDeleteCategories(categoryIds: number[], verifiedOrgId?: number): Promise<any>;
     activateCategories(categoryIds: number[]): Promise<{
         success: boolean;
         message: string;
@@ -63,7 +64,7 @@ export declare class AssetCategoriesService {
             name?: string;
         }[];
     }>;
-    update(id: number, updateAssetCategoryDto: UpdateAssetCategoryDto): Promise<AssetCategory>;
+    update(id: number, updateAssetCategoryDto: UpdateAssetCategoryDto, verifiedOrgId?: number): Promise<AssetCategory>;
     fetchSingleAssetCategoryData(deleteAssetSubCategoryDto: CreateAssetCategoryDto): Promise<{
         subcategoryCount: number;
         itemCount: number;

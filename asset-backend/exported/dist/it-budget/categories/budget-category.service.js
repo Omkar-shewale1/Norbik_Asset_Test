@@ -41,7 +41,12 @@ let BudgetCategoryService = class BudgetCategoryService {
     }
     async list(ctx, input) {
         let rows = await this.dataSource.query(this.baseSelect(ctx.schema));
-        rows = rows.map((r) => ({ ...r, usagecount: Number(r.usagecount || 0) }));
+        rows = rows.map((r) => ({
+            ...r,
+            usagecount: Number(r.usagecount || 0),
+            created_user: r.created_user?.trim() ? r.created_user : 'System',
+            canDelete: !r.is_default && Number(r.usagecount || 0) === 0,
+        }));
         const q = (0, budget_list_util_1.searchText)(input);
         if (q) {
             rows = rows.filter((r) => [r.budget_category_name, r.budget_category_description]
@@ -60,6 +65,7 @@ let BudgetCategoryService = class BudgetCategoryService {
         const { data, meta } = (0, budget_list_util_1.paginate)(rows, input, { column: 'budget_category_name', order: 'ASC' }, [
             'budget_category_id', 'budget_category_name', 'budget_category_code', 'budget_category_description',
             'is_active', 'is_default', 'created_at', 'created_user', 'usagecount',
+            'budget_category_color',
         ]);
         return {
             success: true,

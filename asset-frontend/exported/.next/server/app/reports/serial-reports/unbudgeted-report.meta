@@ -3,5 +3,13 @@
     "x-nextjs-stale-time": "300",
     "x-nextjs-prerender": "1",
     "x-next-cache-tags": "_N_T_/layout,_N_T_/(modules)/layout,_N_T_/(modules)/reports/layout,_N_T_/(modules)/reports/serial-reports/layout,_N_T_/(modules)/reports/serial-reports/unbudgeted-report/layout,_N_T_/(modules)/reports/serial-reports/unbudgeted-report/page,_N_T_/reports/serial-reports/unbudgeted-report"
+  },
+  "routeCache": {
+    "key": "/route-cache/APP_PAGE/0c9fe17def8aa101f0dac626e90089fa948c390b953d239a4ff3cec76de98d6e/$/reports/serial-reports/unbudgeted-report",
+    "owner": {
+      "kind": "APP_PAGE",
+      "sourceRoute": "/(modules)/reports/serial-reports/unbudgeted-report/page"
+    },
+    "isFallback": false
   }
 }

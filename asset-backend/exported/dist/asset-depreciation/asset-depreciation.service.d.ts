@@ -50,7 +50,8 @@ export declare class AssetDepreciationService {
         data: SerialDepreciationDto[];
         meta: any;
     }>;
-    getSerialById(serialId: number): Promise<SerialDepreciationDto>;
+    getSerialById(serialId: number, branchIds?: number[], userId?: number, schema?: string): Promise<SerialDepreciationDto>;
+    private resolveSerialDisplayNames;
     private currentFyLabel;
     getBlockAssets(fy: string, blockIds: number[], expandBlockIds: number[], actType: 'it' | 'company', search: string, userId: number, branchIds: number[], schema: string): Promise<any[]>;
     exportDepreciationExcel(dto: DepreciationExportDto, userId: number, branchIds: number[], schema: string): Promise<Buffer>;

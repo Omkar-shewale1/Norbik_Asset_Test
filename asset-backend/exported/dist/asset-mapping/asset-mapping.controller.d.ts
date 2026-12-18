@@ -11,9 +11,13 @@ export declare class AssetMappingController {
     private readonly assetMappingService;
     private readonly redisService;
     constructor(assetMappingService: AssetMappingService, redisService: RedisService);
-    exportAssetsMappingToExcel(res: Response, page?: number, limit?: number, searchQuery?: string, customFiltersStr?: string, asset_id?: number, status?: string): Promise<void>;
-    findSingleAsset(mapping_id: number): Promise<import("./entities/asset-mapping.entity").AssetMappingRepository>;
-    getAssignmentLogsBySerial(asset_stocks_unique_id: number): Promise<{
+    exportAssetsMappingToExcel(res: Response, page?: number, limit?: number, searchQuery?: string, customFiltersStr?: string, asset_id?: number, status?: string, req?: any): Promise<void>;
+    findSingleAsset(mapping_id: number, req: any): Promise<import("./entities/asset-mapping.entity").AssetMappingRepository | {
+        status: number;
+        message: string;
+        data: any;
+    }>;
+    getAssignmentLogsBySerial(asset_stocks_unique_id: number, req: any): Promise<{
         event_id: number;
         performed_at: Date;
         notes: string;
@@ -27,7 +31,7 @@ export declare class AssetMappingController {
             name: string;
         };
     }[]>;
-    getSingleAssetMapping(mapping_id: number): Promise<any>;
+    getSingleAssetMapping(mapping_id: number, req: any): Promise<any>;
     assignAssets(dto: AssignAssetsDto, req: any): Promise<{
         success: boolean;
         message: string;

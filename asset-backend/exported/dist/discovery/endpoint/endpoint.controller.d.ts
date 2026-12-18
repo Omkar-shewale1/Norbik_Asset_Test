@@ -23,7 +23,7 @@ export declare class EndpointController {
     } | {
         status: boolean;
         message: string;
-        error: any;
+        error: string;
         services: any[];
         collectedAt?: undefined;
     }>;
@@ -47,7 +47,7 @@ export declare class EndpointController {
     } | {
         status: boolean;
         message: string;
-        error: any;
+        error: string;
         events: any[];
     }>;
     collectEvents(id: string, body: {
@@ -67,7 +67,7 @@ export declare class EndpointController {
     } | {
         status: boolean;
         message: string;
-        error: any;
+        error: string;
         samples: any[];
     }>;
     samplePerf(id: string, body: {
@@ -85,7 +85,7 @@ export declare class EndpointController {
     } | {
         status: boolean;
         message: string;
-        error: any;
+        error: string;
         runs: any[];
     }>;
     runNetDiag(id: string, body: {

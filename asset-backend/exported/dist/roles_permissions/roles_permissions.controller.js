@@ -17,9 +17,11 @@ const common_1 = require("@nestjs/common");
 const roles_permissions_service_1 = require("./roles_permissions.service");
 const api_key_guard_1 = require("../auth/api-key.guard");
 const jwt_auth_guard_1 = require("../auth/jwt-auth.guard");
+const require_permission_decorator_1 = require("../auth/require-permission.decorator");
 const crypto_utils_1 = require("../common/encryption_decryption/crypto-utils");
 const delete_roles_permission_dto_1 = require("./dto/delete-roles_permission.dto");
 const role_permission_dto_1 = require("../organization_roles_permission/dto/role_permission.dto");
+const safe_error_message_1 = require("../common/errors/safe-error-message");
 let RolesPermissionsController = class RolesPermissionsController {
     constructor(rolesPermissionsService) {
         this.rolesPermissionsService = rolesPermissionsService;
@@ -45,7 +47,7 @@ let RolesPermissionsController = class RolesPermissionsController {
             return {
                 status: false,
                 message: 'Failed to fetch roles',
-                error: error.message || error,
+                error: (0, safe_error_message_1.safeErrorMessage)(error),
             };
         }
     }
@@ -87,6 +89,7 @@ __decorate([
 ], RolesPermissionsController.prototype, "getAllRolesForDropdown", null);
 __decorate([
     (0, common_1.Post)('insert_organization_role_permission'),
+    (0, require_permission_decorator_1.RequirePermission)('Organization Setting', 'ADD', 'Roles & Permission'),
     (0, common_1.UseGuards)(api_key_guard_1.ApiKeyGuard, jwt_auth_guard_1.JwtAuthGuard),
     __param(0, (0, common_1.Body)()),
     __param(1, (0, common_1.Req)()),
@@ -96,6 +99,7 @@ __decorate([
 ], RolesPermissionsController.prototype, "createRoleWithPermissions", null);
 __decorate([
     (0, common_1.Post)('delete-role-permissions'),
+    (0, require_permission_decorator_1.RequirePermission)('Organization Setting', 'DELETE', 'Roles & Permission'),
     (0, common_1.UseGuards)(api_key_guard_1.ApiKeyGuard, jwt_auth_guard_1.JwtAuthGuard),
     __param(0, (0, common_1.Body)()),
     __param(1, (0, common_1.Req)()),

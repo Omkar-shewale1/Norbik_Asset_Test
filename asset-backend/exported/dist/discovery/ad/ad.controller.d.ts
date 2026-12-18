@@ -17,7 +17,7 @@ export declare class AdController {
     } | {
         status: boolean;
         message: string;
-        error: any;
+        error: string;
         config?: undefined;
     }>;
     save(body: Partial<AdConfig>, req: Request): Promise<{
@@ -62,7 +62,7 @@ export declare class AdController {
     } | {
         status: boolean;
         message: string;
-        error: any;
+        error: string;
         computers: any[];
     }>;
 }

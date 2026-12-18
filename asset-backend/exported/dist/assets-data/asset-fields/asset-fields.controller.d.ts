@@ -15,7 +15,7 @@ export declare class AssetFieldsController {
     } | {
         success: boolean;
         message: string;
-        error: any;
+        error: string;
     }>;
     getDefaultAssetFields(dto: ListViewDto): Promise<{
         success: boolean;

@@ -25,6 +25,7 @@ const asset_limitation_entity_1 = require("../organizational-profile/public_sche
 const register_organization_entity_1 = require("./entities/register-organization.entity");
 const register_user_login_entity_1 = require("./entities/register-user-login.entity");
 const OrganisationSchemaManager_1 = require("./utils/OrganisationSchemaManager");
+const safe_error_message_1 = require("../common/errors/safe-error-message");
 let OrganizationService = class OrganizationService {
     constructor(dataSource, mailService, mailConfigService, httpService, notificationHelper, assetLimitRepo, registerUserLoginRepo) {
         this.dataSource = dataSource;
@@ -34,6 +35,28 @@ let OrganizationService = class OrganizationService {
         this.notificationHelper = notificationHelper;
         this.assetLimitRepo = assetLimitRepo;
         this.registerUserLoginRepo = registerUserLoginRepo;
+    }
+    deriveSchemaName(companyName) {
+        const schemaName = String(companyName ?? '')
+            .toLowerCase()
+            .trim()
+            .replace(/[^a-z0-9]+/g, '_')
+            .replace(/^_+|_+$/g, '');
+        if (!schemaName || schemaName.length > 50) {
+            throw new common_1.BadRequestException('Organization name must contain valid alphanumeric characters and be under 50 characters.');
+        }
+        return schemaName;
+    }
+    async findExistingOrganization(companyName, schemaName) {
+        return this.dataSource
+            .getRepository(register_organization_entity_1.RegisterOrganization)
+            .createQueryBuilder('org')
+            .leftJoinAndSelect('org.users', 'users')
+            .where('LOWER(org.organization_name) = LOWER(:companyName)', {
+            companyName: String(companyName ?? '').trim(),
+        })
+            .orWhere('org.organization_schema_name = :schemaName', { schemaName })
+            .getOne();
     }
     async createOrganization(createOrganizationDto, context) {
         const { companyName, firstName, lastName, businessEmail, phoneNumber, industryId, org_billing_id, } = createOrganizationDto;
@@ -66,12 +89,8 @@ let OrganizationService = class OrganizationService {
                 where: { business_email: normalizedEmail },
                 relations: ['organization'],
             });
-            const existingOrg = await this.dataSource
-                .getRepository(register_organization_entity_1.RegisterOrganization)
-                .findOne({
-                where: { organization_name: companyName },
-                relations: ['users'],
-            });
+            const schemaName = this.deriveSchemaName(companyName);
+            const existingOrg = await this.findExistingOrganization(companyName, schemaName);
             if (phoneNumber) {
                 const checkPhoneQuery = `
         SELECT user_id
@@ -90,7 +109,8 @@ let OrganizationService = class OrganizationService {
             }
             if (existingOrg &&
                 existingUserGlobal &&
-                existingUserGlobal.organization.organization_name === companyName) {
+                existingUserGlobal.organization.organization_id ===
+                    existingOrg.organization_id) {
                 if (!existingUserGlobal.verified || !existingUserGlobal.passwordSet) {
                     existingUserGlobal.first_name = firstName;
                     existingUserGlobal.last_name = lastName;
@@ -163,40 +183,9 @@ let OrganizationService = class OrganizationService {
                 }
             }
             if (existingOrg && !existingUserGlobal) {
-                const otp = Math.floor(100000 + Math.random() * 900000).toString();
-                const otpExpiry = new Date(new Date().getTime() + 5 * 60 * 1000);
-                const newUser = this.dataSource
-                    .getRepository(register_user_login_entity_1.RegisterUserLogin)
-                    .create({
-                    organization: existingOrg,
-                    first_name: firstName,
-                    last_name: lastName,
-                    business_email: normalizedEmail,
-                    ...(phoneNumber && { phone_number: phoneNumber }),
-                    otp,
-                    otp_expiry: otpExpiry,
-                    is_primary_user: 'Y',
-                    passwordReset: 'Y',
-                    org_billing_id,
-                });
-                const savedUser = await this.dataSource
-                    .getRepository(register_user_login_entity_1.RegisterUserLogin)
-                    .save(newUser);
-                return {
-                    statusCode: 200,
-                    message: 'User added under existing organization. Verify the OTP sent to the email.',
-                    data: {
-                        schema: existingOrg.organization_schema_name,
-                        userId: savedUser.user_id,
-                    },
-                };
+                throw new common_1.BadRequestException('Could not create the organization. Try a different name.');
             }
             if (!existingOrg && !existingUserGlobal) {
-                const schemaName = companyName
-                    .toLowerCase()
-                    .trim()
-                    .replace(/[^a-z0-9]+/g, '_')
-                    .replace(/^_+|_+$/g, '');
                 const organization = this.dataSource
                     .getRepository(register_organization_entity_1.RegisterOrganization)
                     .create({
@@ -246,7 +235,7 @@ let OrganizationService = class OrganizationService {
             throw new common_1.HttpException({
                 statusCode: 500,
                 message: 'Internal server error.',
-                details: error.message,
+                details: (0, safe_error_message_1.safeErrorMessage)(error),
             }, common_1.HttpStatus.INTERNAL_SERVER_ERROR);
         }
     }
@@ -335,7 +324,7 @@ let OrganizationService = class OrganizationService {
                 throw new common_1.InternalServerErrorException({
                     statusCode: 500,
                     message: 'Failed to update OTP in database.',
-                    error: error.message,
+                    error: (0, safe_error_message_1.safeErrorMessage)(error),
                 });
             }
             const fullname = `${user.first_name} ${user.last_name}`;
@@ -375,7 +364,7 @@ let OrganizationService = class OrganizationService {
                     throw new common_1.InternalServerErrorException({
                         statusCode: 500,
                         message: 'Failed to send OTP email.',
-                        error: error?.message,
+                        error: (0, safe_error_message_1.safeErrorMessage)(error),
                     });
                 }
                 return {
@@ -402,7 +391,7 @@ let OrganizationService = class OrganizationService {
                 throw new common_1.InternalServerErrorException({
                     statusCode: 500,
                     message: 'Failed to send OTP email.',
-                    error: error.message,
+                    error: (0, safe_error_message_1.safeErrorMessage)(error),
                 });
             }
             return {
@@ -418,21 +407,34 @@ let OrganizationService = class OrganizationService {
                 : new common_1.InternalServerErrorException({
                     statusCode: 500,
                     message: 'An unexpected error occurred.',
-                    error: error.message,
+                    error: (0, safe_error_message_1.safeErrorMessage)(error),
                 });
         }
     }
     async verifyOtp(userId) {
+        const numericUserId = Number(userId);
+        if (!Number.isInteger(numericUserId) || numericUserId <= 0) {
+            throw new common_1.BadRequestException({
+                statusCode: 400,
+                message: 'Invalid or missing userId.',
+            });
+        }
         const userRepo = this.dataSource.getRepository(register_user_login_entity_1.RegisterUserLogin);
         const user = await userRepo.findOne({
-            where: { user_id: userId, verified: false },
+            where: { user_id: numericUserId, verified: false },
             relations: ['organization'],
         });
         if (!user) {
             throw new common_1.BadRequestException({
                 statusCode: 400,
                 message: 'No user found or already verified!',
-                details: { userId },
+                details: { userId: numericUserId },
+            });
+        }
+        if (!user.org_billing_id) {
+            throw new common_1.BadRequestException({
+                statusCode: 400,
+                message: 'User is not linked to Billing.',
             });
         }
         console.log('Verifying OTP for user:', user.business_email);
@@ -476,16 +478,13 @@ let OrganizationService = class OrganizationService {
                 where: { business_email: normalizedEmail },
                 relations: ['organization'],
             });
-            const existingOrg = await this.dataSource
-                .getRepository(register_organization_entity_1.RegisterOrganization)
-                .findOne({
-                where: { organization_name: companyName },
-                relations: ['users'],
-            });
+            const schemaName = this.deriveSchemaName(companyName);
+            const existingOrg = await this.findExistingOrganization(companyName, schemaName);
             console.log('existingUserGlobal,existingOrg', existingUserGlobal, existingOrg);
             if (existingOrg &&
                 existingUserGlobal &&
-                existingUserGlobal.organization.organization_name === companyName) {
+                existingUserGlobal.organization.organization_id ===
+                    existingOrg.organization_id) {
                 if (!existingUserGlobal.verified || !existingUserGlobal.passwordSet) {
                     existingUserGlobal.first_name = firstName;
                     existingUserGlobal.last_name = lastName;
@@ -558,36 +557,9 @@ let OrganizationService = class OrganizationService {
                 }
             }
             if (existingOrg && !existingUserGlobal) {
-                const otp = Math.floor(100000 + Math.random() * 900000).toString();
-                const otpExpiry = new Date(new Date().getTime() + 5 * 60 * 1000);
-                const newUser = this.dataSource
-                    .getRepository(register_user_login_entity_1.RegisterUserLogin)
-                    .create({
-                    organization: existingOrg,
-                    first_name: firstName,
-                    last_name: lastName,
-                    business_email: normalizedEmail,
-                    phone_number: phoneNumber,
-                    otp,
-                    otp_expiry: otpExpiry,
-                    is_primary_user: 'Y',
-                    passwordReset: 'Y',
-                    org_billing_id,
-                });
-                const savedUser = await this.dataSource
-                    .getRepository(register_user_login_entity_1.RegisterUserLogin)
-                    .save(newUser);
-                return {
-                    statusCode: 200,
-                    message: 'User added under existing organization. Verify the OTP sent to the email.',
-                    data: {
-                        schema: existingOrg.organization_schema_name,
-                        userId: savedUser.user_id,
-                    },
-                };
+                throw new common_1.BadRequestException('Could not create the organization. Try a different name.');
             }
             if (!existingOrg && !existingUserGlobal) {
-                const schemaName = companyName.toLowerCase().replace(/\s+/g, '_');
                 const organization = this.dataSource
                     .getRepository(register_organization_entity_1.RegisterOrganization)
                     .create({
@@ -643,7 +615,7 @@ let OrganizationService = class OrganizationService {
             throw new common_1.HttpException({
                 statusCode: 500,
                 message: 'Internal server error.',
-                details: error.message,
+                details: (0, safe_error_message_1.safeErrorMessage)(error),
             }, common_1.HttpStatus.INTERNAL_SERVER_ERROR);
         }
     }

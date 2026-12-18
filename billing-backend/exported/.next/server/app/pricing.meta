@@ -1,0 +1,15 @@
+{
+  "headers": {
+    "x-nextjs-stale-time": "300",
+    "x-nextjs-prerender": "1",
+    "x-next-cache-tags": "_N_T_/layout,_N_T_/(modules)/layout,_N_T_/(modules)/pricing/layout,_N_T_/(modules)/pricing/page,_N_T_/pricing"
+  },
+  "routeCache": {
+    "key": "/route-cache/APP_PAGE/ca9cf2febdc05ee2f897d67185aed04531f8b208e3b251d8c00f0b964cf2a753/$/pricing",
+    "owner": {
+      "kind": "APP_PAGE",
+      "sourceRoute": "/(modules)/pricing/page"
+    },
+    "isFallback": false
+  }
+}

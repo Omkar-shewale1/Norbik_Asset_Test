@@ -51,7 +51,7 @@ export declare class AssetFieldsService {
     } | {
         status: number;
         message: string;
-        error: any;
+        error: string;
         data?: undefined;
     }>;
     getDefaultAssetFields(dto: ListViewDto): Promise<{
@@ -83,6 +83,7 @@ export declare class AssetFieldsService {
         status: HttpStatus;
         message: string;
     }>;
+    private getFieldIdsMappedUnscoped;
     activateFields(asset_field_ids: number[]): Promise<{
         success: boolean;
         message: string;

@@ -56,11 +56,18 @@ export declare class AssetMappingService {
     constructor(dataSource: DataSource, EntityLookupService: EntityLookupService, notificationHelper: NotificationHelper, redisService: RedisService, requestContext: RequestContextService, stockSummaryRefresh: StockSummaryRefreshService, assetMappingRepository: Repository<AssetMappingRepository>, assetStockSerialsRepository: Repository<AssetStockSerials>, stockRepository: Repository<Stock>, assetItemRepository: Repository<AssetItem>, AssetDatum: Repository<AssetDatum>, assetTransferHistoryRepository: Repository<AssetTransferHistory>, assignmentEventRepository: Repository<AssetAssignmentEvent>, AssetProcurement: Repository<AssetProcurement>, AssetProcurementItem: Repository<AssetProcurementItem>, AssetWorkingStatus: Repository<AssetWorkingStatus>);
     private refreshStockSummaryFromContext;
     private refreshStockSummaryNowFromContext;
+    private resetHostStatusIfUnassigned;
     private resolveOrgIdFromSchema;
-    findAll(page: number, limit: number, searchQuery: string, customFilters?: Record<string, any>, asset_id?: number, status?: string): Promise<any>;
+    private isSerialInBranch;
+    private isMappingInBranch;
+    findAll(page: number, limit: number, searchQuery: string, customFilters?: Record<string, any>, asset_id?: number, status?: string, branchIds?: number[]): Promise<any>;
     exportFilteredExcelForAssetsMapping(data: any[]): Promise<Buffer>;
     fetchSingleAssetAvailableQty(asset_id: number): Promise<any>;
-    findSingleAssetMapping(mapping_id: number): Promise<AssetMappingRepository>;
+    findSingleAssetMapping(mapping_id: number, branchIds?: number[]): Promise<AssetMappingRepository | {
+        status: number;
+        message: string;
+        data: any;
+    }>;
     getUserByPublicID(public_user_id: number): Promise<number>;
     getTimelineBySerialNo(asset_stocks_unique_id: number): Promise<{
         id: number;
@@ -78,7 +85,7 @@ export declare class AssetMappingService {
         to_project: string;
         transferred_at: Date;
     }[]>;
-    getSingleAssetMapping(mapping_id: number): Promise<any>;
+    getSingleAssetMapping(mapping_id: number, branchIds?: number[]): Promise<any>;
     assignAssets(dto: AssignAssetsDto, userId: number, organizationId: number, schema?: string, branchIds?: number[]): Promise<{
         success: boolean;
         message: string;
@@ -127,7 +134,7 @@ export declare class AssetMappingService {
             reason: string;
         }[];
     }>;
-    getAssignmentLogsBySerial(serialId: number): Promise<{
+    getAssignmentLogsBySerial(serialId: number, branchIds?: number[]): Promise<{
         event_id: number;
         performed_at: Date;
         notes: string;
@@ -203,8 +210,8 @@ export declare class AssetMappingService {
         target_name: string;
         governance_rule: string;
     }>;
-    getAssetRelationships(serialId: number, schema: string): Promise<any[]>;
-    getRelationshipTabSummary(serialId: number, schema: string): Promise<{
+    getAssetRelationships(serialId: number, schema: string, branchIds?: number[]): Promise<any[]>;
+    getRelationshipTabSummary(serialId: number, schema: string, branchIds?: number[]): Promise<{
         asset_id: number;
         asset_stocks_unique_id: number;
         asset_name: string;
@@ -230,7 +237,7 @@ export declare class AssetMappingService {
             description: string;
         }>;
     }>;
-    getEligibleTargetAssets(queryDto: EligibleTargetsQueryDto, schema: string): Promise<{
+    getEligibleTargetAssets(queryDto: EligibleTargetsQueryDto, schema: string, branchIds?: number[]): Promise<{
         items: any[];
         total: number;
         limit: number;

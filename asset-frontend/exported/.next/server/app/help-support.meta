@@ -3,5 +3,13 @@
     "x-nextjs-stale-time": "300",
     "x-nextjs-prerender": "1",
     "x-next-cache-tags": "_N_T_/layout,_N_T_/(modules)/layout,_N_T_/(modules)/help-support/layout,_N_T_/(modules)/help-support/page,_N_T_/help-support"
+  },
+  "routeCache": {
+    "key": "/route-cache/APP_PAGE/ba57acbc358c2faab2d09931237286ba6201aa28f89474b676cd33e48334ecc6/$/help-support",
+    "owner": {
+      "kind": "APP_PAGE",
+      "sourceRoute": "/(modules)/help-support/page"
+    },
+    "isFallback": false
   }
 }

@@ -15,7 +15,7 @@ export declare class AuditController {
     } | {
         status: boolean;
         message: string;
-        error: any;
+        error: string;
         entries: any[];
         total: number;
     }>;

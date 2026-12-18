@@ -21,12 +21,18 @@ const category_tracing_dto_1 = require("./dto/category-tracing.dto");
 const serial_report_dto_1 = require("./dto/serial-report.dto");
 const detail_report_dto_1 = require("./dto/detail-report.dto");
 const reports_service_1 = require("./reports.service");
+const report_validation_1 = require("./report-validation");
+const policy_builder_service_1 = require("../organizational-profile/policy-builder.service");
+const report_view_access_1 = require("./report-view-access");
 const crypto_utils_1 = require("../common/encryption_decryption/crypto-utils");
+const safe_error_message_1 = require("../common/errors/safe-error-message");
 let ReportsController = class ReportsController {
-    constructor(reportsService) {
+    constructor(reportsService, policyBuilder) {
         this.reportsService = reportsService;
+        this.policyBuilder = policyBuilder;
     }
     async getCategoryTracingReport(dto, req) {
+        await (0, report_view_access_1.assertReportView)(this.policyBuilder, req, 'Tracking Reports', report_view_access_1.CATEGORY_TRACING_SUBMODULE[dto.groupBy]);
         try {
             const system_user_id = req.cookies.system_user_id;
             if (!system_user_id) {
@@ -44,11 +50,13 @@ let ReportsController = class ReportsController {
             return await this.reportsService.getCategoryTracingReport(dto, branchIds, userId, schema);
         }
         catch (error) {
+            if (error instanceof common_1.HttpException)
+                throw error;
             console.error('Category tracing report error:', error);
             return {
                 status: false,
                 message: 'Failed to generate category tracing report',
-                error: error?.message ?? String(error),
+                error: (0, safe_error_message_1.safeErrorMessage)(error),
                 rows: [],
                 totals: {
                     total_assets: 0,
@@ -61,6 +69,7 @@ let ReportsController = class ReportsController {
         }
     }
     async getSerialReport(dto, req) {
+        await (0, report_view_access_1.assertReportView)(this.policyBuilder, req, 'Asset Reports', report_view_access_1.SERIAL_REPORT_SUBMODULE[dto.reportType]);
         try {
             const system_user_id = req.cookies.system_user_id;
             if (!system_user_id) {
@@ -78,17 +87,20 @@ let ReportsController = class ReportsController {
             return await this.reportsService.getSerialReport(dto, branchIds, userId, schema);
         }
         catch (error) {
+            if (error instanceof common_1.HttpException)
+                throw error;
             console.error('Serial report error:', error);
             return {
                 status: false,
                 message: 'Failed to generate serial report',
-                error: error?.message ?? String(error),
+                error: (0, safe_error_message_1.safeErrorMessage)(error),
                 rows: [],
                 totals: {},
             };
         }
     }
     async getVendorReport(dto, req) {
+        await (0, report_view_access_1.assertReportView)(this.policyBuilder, req, 'Financial Reports', 'Vendor Wise');
         try {
             const system_user_id = req.cookies.system_user_id;
             if (!system_user_id) {
@@ -106,17 +118,20 @@ let ReportsController = class ReportsController {
             return await this.reportsService.getVendorReport(dto, branchIds, userId, schema);
         }
         catch (error) {
+            if (error instanceof common_1.HttpException)
+                throw error;
             console.error('Vendor report error:', error);
             return {
                 status: false,
                 message: 'Failed to generate vendor report',
-                error: error?.message ?? String(error),
+                error: (0, safe_error_message_1.safeErrorMessage)(error),
                 rows: [],
                 totals: {},
             };
         }
     }
     async getDepreciationReport(dto, req) {
+        await (0, report_view_access_1.assertReportView)(this.policyBuilder, req, 'Financial Reports', 'Depreciation Report');
         try {
             const system_user_id = req.cookies.system_user_id;
             if (!system_user_id) {
@@ -134,17 +149,20 @@ let ReportsController = class ReportsController {
             return await this.reportsService.getDepreciationReport(dto, branchIds, userId, schema);
         }
         catch (error) {
+            if (error instanceof common_1.HttpException)
+                throw error;
             console.error('Depreciation report error:', error);
             return {
                 status: false,
                 message: 'Failed to generate depreciation report',
-                error: error?.message ?? String(error),
+                error: (0, safe_error_message_1.safeErrorMessage)(error),
                 rows: [],
                 totals: {},
             };
         }
     }
     async getWarrantyReport(dto, req) {
+        await (0, report_view_access_1.assertReportView)(this.policyBuilder, req, 'Financial Reports', 'Warranty Expiry');
         try {
             const system_user_id = req.cookies.system_user_id;
             if (!system_user_id) {
@@ -162,17 +180,20 @@ let ReportsController = class ReportsController {
             return await this.reportsService.getWarrantyReport(dto, branchIds, userId, schema);
         }
         catch (error) {
+            if (error instanceof common_1.HttpException)
+                throw error;
             console.error('Warranty report error:', error);
             return {
                 status: false,
                 message: 'Failed to generate warranty report',
-                error: error?.message ?? String(error),
+                error: (0, safe_error_message_1.safeErrorMessage)(error),
                 rows: [],
                 totals: {},
             };
         }
     }
     async getTransferReport(dto, req) {
+        await (0, report_view_access_1.assertReportView)(this.policyBuilder, req, 'History Reports', 'Location Transfer History');
         try {
             const system_user_id = req.cookies.system_user_id;
             if (!system_user_id) {
@@ -190,11 +211,13 @@ let ReportsController = class ReportsController {
             return await this.reportsService.getTransferReport(dto, branchIds, userId, schema);
         }
         catch (error) {
+            if (error instanceof common_1.HttpException)
+                throw error;
             console.error('Transfer report error:', error);
             return {
                 status: false,
                 message: 'Failed to generate transfer report',
-                error: error?.message ?? String(error),
+                error: (0, safe_error_message_1.safeErrorMessage)(error),
                 rows: [],
                 totals: {
                     total_transfers: 0,
@@ -206,6 +229,7 @@ let ReportsController = class ReportsController {
         }
     }
     async getMaintenanceReport(dto, req) {
+        await (0, report_view_access_1.assertReportView)(this.policyBuilder, req, 'History Reports', 'Maintenance History');
         try {
             const system_user_id = req.cookies.system_user_id;
             if (!system_user_id) {
@@ -223,17 +247,20 @@ let ReportsController = class ReportsController {
             return await this.reportsService.getMaintenanceReport(dto, branchIds, userId, schema);
         }
         catch (error) {
+            if (error instanceof common_1.HttpException)
+                throw error;
             console.error('Maintenance report error:', error);
             return {
                 status: false,
                 message: 'Failed to generate maintenance report',
-                error: error?.message ?? String(error),
+                error: (0, safe_error_message_1.safeErrorMessage)(error),
                 rows: [],
                 totals: {},
             };
         }
     }
     async getScrapReport(dto, req) {
+        await (0, report_view_access_1.assertReportView)(this.policyBuilder, req, 'History Reports', 'Scrap by Disposal Method');
         try {
             const system_user_id = req.cookies.system_user_id;
             if (!system_user_id) {
@@ -251,11 +278,13 @@ let ReportsController = class ReportsController {
             return await this.reportsService.getScrapReport(dto, branchIds, userId, schema);
         }
         catch (error) {
+            if (error instanceof common_1.HttpException)
+                throw error;
             console.error('Scrap report error:', error);
             return {
                 status: false,
                 message: 'Failed to generate scrap report',
-                error: error?.message ?? String(error),
+                error: (0, safe_error_message_1.safeErrorMessage)(error),
                 rows: [],
                 totals: {},
             };
@@ -349,5 +378,7 @@ __decorate([
 exports.ReportsController = ReportsController = __decorate([
     (0, swagger_1.ApiTags)('Reports'),
     (0, common_1.Controller)('reports'),
-    __metadata("design:paramtypes", [reports_service_1.ReportsService])
+    (0, common_1.UsePipes)(report_validation_1.reportValidationPipe),
+    __metadata("design:paramtypes", [reports_service_1.ReportsService,
+        policy_builder_service_1.PolicyBuilderService])
 ], ReportsController);

@@ -20,8 +20,10 @@ const update_asset_working_status_dto_1 = require("./dto/update-asset-working-st
 const delete_asset_working_status_dto_1 = require("./dto/delete-asset-working-status.dto");
 const api_key_guard_1 = require("../../auth/api-key.guard");
 const jwt_auth_guard_1 = require("../../auth/jwt-auth.guard");
+const require_permission_decorator_1 = require("../../auth/require-permission.decorator");
 const list_view_dto_1 = require("../../common/listviewDTO/list-view.dto");
 const crypto_utils_1 = require("../../common/encryption_decryption/crypto-utils");
+const safe_error_message_1 = require("../../common/errors/safe-error-message");
 let AssetWorkingStatusController = class AssetWorkingStatusController {
     constructor(assetWorkingStatusService) {
         this.assetWorkingStatusService = assetWorkingStatusService;
@@ -73,7 +75,7 @@ let AssetWorkingStatusController = class AssetWorkingStatusController {
         catch (error) {
             return res.status(error.status || common_1.HttpStatus.INTERNAL_SERVER_ERROR).json({
                 status: error.status || common_1.HttpStatus.INTERNAL_SERVER_ERROR,
-                message: error.message,
+                message: (0, safe_error_message_1.safeErrorMessage)(error),
             });
         }
     }
@@ -108,7 +110,7 @@ let AssetWorkingStatusController = class AssetWorkingStatusController {
             };
         }
         catch (error) {
-            throw new common_1.BadRequestException(error.message);
+            throw new common_1.BadRequestException((0, safe_error_message_1.safeErrorMessage)(error));
         }
     }
     async getAssetTranferLocationWorkingStatusesDropdown(search = '') {
@@ -121,7 +123,7 @@ let AssetWorkingStatusController = class AssetWorkingStatusController {
             };
         }
         catch (error) {
-            throw new common_1.BadRequestException(error.message);
+            throw new common_1.BadRequestException((0, safe_error_message_1.safeErrorMessage)(error));
         }
     }
     async fetchScrapWorkingStatusDropdown(search = '') {
@@ -134,7 +136,7 @@ let AssetWorkingStatusController = class AssetWorkingStatusController {
             };
         }
         catch (error) {
-            throw new common_1.BadRequestException(error.message);
+            throw new common_1.BadRequestException((0, safe_error_message_1.safeErrorMessage)(error));
         }
     }
     async exportWorkingStatusesExcel(res, dto) {
@@ -160,6 +162,7 @@ let AssetWorkingStatusController = class AssetWorkingStatusController {
 exports.AssetWorkingStatusController = AssetWorkingStatusController;
 __decorate([
     (0, common_1.Post)('addWorkingStatus'),
+    (0, require_permission_decorator_1.RequirePermission)('Asset Setup', 'ADD', 'Working Condition'),
     (0, common_1.UseGuards)(api_key_guard_1.ApiKeyGuard, jwt_auth_guard_1.JwtAuthGuard),
     __param(0, (0, common_1.Body)()),
     __param(1, (0, common_1.Req)()),
@@ -169,6 +172,7 @@ __decorate([
 ], AssetWorkingStatusController.prototype, "createNewAssetWorkingStatus", null);
 __decorate([
     (0, common_1.Post)('addAssetWorkingStatusesBulk'),
+    (0, require_permission_decorator_1.RequirePermission)('Asset Setup', 'ADD', 'Working Condition'),
     (0, common_1.UseGuards)(api_key_guard_1.ApiKeyGuard, jwt_auth_guard_1.JwtAuthGuard),
     __param(0, (0, common_1.Body)()),
     __metadata("design:type", Function),
@@ -202,6 +206,7 @@ __decorate([
 ], AssetWorkingStatusController.prototype, "fetchSingleAssetWorkingStatusData", null);
 __decorate([
     (0, common_1.Post)('update-working-status'),
+    (0, require_permission_decorator_1.RequirePermission)('Asset Setup', 'EDIT', 'Working Condition'),
     (0, common_1.UseGuards)(api_key_guard_1.ApiKeyGuard, jwt_auth_guard_1.JwtAuthGuard),
     __param(0, (0, common_1.Body)()),
     __param(1, (0, common_1.Req)()),
@@ -212,6 +217,7 @@ __decorate([
 ], AssetWorkingStatusController.prototype, "updateWorkingStatusData", null);
 __decorate([
     (0, common_1.Post)('disableWorkingStatus'),
+    (0, require_permission_decorator_1.RequirePermission)('Asset Setup', 'TOGGLE', 'Working Condition'),
     (0, common_1.UseGuards)(api_key_guard_1.ApiKeyGuard, jwt_auth_guard_1.JwtAuthGuard),
     __param(0, (0, common_1.Body)()),
     __param(1, (0, common_1.Res)()),
@@ -221,6 +227,7 @@ __decorate([
 ], AssetWorkingStatusController.prototype, "disableWorkingStatusData", null);
 __decorate([
     (0, common_1.Post)('deleteWorkingStatus'),
+    (0, require_permission_decorator_1.RequirePermission)('Asset Setup', 'DELETE', 'Working Condition'),
     (0, common_1.UseGuards)(api_key_guard_1.ApiKeyGuard, jwt_auth_guard_1.JwtAuthGuard),
     __param(0, (0, common_1.Body)()),
     __param(1, (0, common_1.Res)()),
@@ -230,6 +237,7 @@ __decorate([
 ], AssetWorkingStatusController.prototype, "deleteWorkingStatusData", null);
 __decorate([
     (0, common_1.Post)('enableWorkingStatus'),
+    (0, require_permission_decorator_1.RequirePermission)('Asset Setup', 'TOGGLE', 'Working Condition'),
     (0, common_1.UseGuards)(api_key_guard_1.ApiKeyGuard, jwt_auth_guard_1.JwtAuthGuard),
     __param(0, (0, common_1.Body)()),
     __param(1, (0, common_1.Res)()),

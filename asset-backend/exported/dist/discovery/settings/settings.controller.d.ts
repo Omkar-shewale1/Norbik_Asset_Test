@@ -16,7 +16,7 @@ export declare class SettingsController {
     } | {
         status: boolean;
         message: string;
-        error: any;
+        error: string;
         settings?: undefined;
     }>;
     update(body: Partial<Phase2Settings>, req: Request): Promise<{

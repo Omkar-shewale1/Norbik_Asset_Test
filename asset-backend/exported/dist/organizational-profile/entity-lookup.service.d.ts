@@ -35,5 +35,6 @@ export declare class EntityLookupService {
     }>;
     checkLocationHaveAssignedAsset(locationId: number): Promise<boolean>;
     checkProjectHaveAssignedAsset(projectId: number): Promise<boolean>;
+    getItemIdsWithAssignedAssets(itemIds: number[]): Promise<Set<number>>;
     checkItemHaveAssignedAsset(itemId: number): Promise<boolean>;
 }

@@ -1,6 +1,7 @@
 import { HttpStatus } from '@nestjs/common';
 import { Request, Response } from 'express';
 import { ListViewDto } from 'src/common/listviewDTO/list-view.dto';
+import { BulkLocationTypeIdsDto } from './dto/bulk-location-type.dto';
 import { GetGroupedLocationsDto } from './dto/get-grouped-location.dto';
 import { GetLocationsDropdownDto } from './dto/get-location.dto';
 import { LocationsService } from './locations.service';
@@ -11,10 +12,10 @@ export declare class LocationsController {
     getAllOrganiationLocation(dto: ListViewDto, req: any): Promise<unknown>;
     getLocationById(body: {
         location_id: number;
-    }, req: Request, res: Response): Promise<Response<any, Record<string, any>>>;
+    }, req: any, res: Response): Promise<Response<any, Record<string, any>>>;
     deleteLocations(body: {
         location_id: number[] | number;
-    }, req: Request, res: Response): Promise<Response<any, Record<string, any>>>;
+    }, req: any, res: Response): Promise<Response<any, Record<string, any>>>;
     getOrganizationLocationsDropdown(body: {
         search?: string;
         branch_id?: number;
@@ -31,7 +32,7 @@ export declare class LocationsController {
         type_icon: string;
         description: string;
     }[]>;
-    exportLocationsExcel(res: Response, dto: ListViewDto): Promise<void>;
+    exportLocationsExcel(res: Response, dto: ListViewDto, req: any): Promise<void>;
     getLocationTemplateHeaders(locationType: any): Promise<{
         headers: {
             headers: {
@@ -79,7 +80,7 @@ export declare class LocationsController {
         message: string;
         data: any;
     }>;
-    getLocations(dto: GetLocationsDropdownDto): Promise<{
+    getLocations(dto: GetLocationsDropdownDto, req: any): Promise<{
         success: boolean;
         message: string;
         data: any[];
@@ -89,8 +90,8 @@ export declare class LocationsController {
         message: string;
         data: any[];
     }>;
-    getLocationOptions(types: string | string[], branchId?: number): Promise<any>;
-    getLocationsByParent(parent_location_id: number, location_type_code?: string): Promise<{
+    getLocationOptions(types: string | string[], req: any, branchId?: number): Promise<any>;
+    getLocationsByParent(parent_location_id: number, req: any, location_type_code?: string): Promise<{
         success: boolean;
         message: string;
         data: import("../organizational-profile/entity/locations.entity").Locations[];
@@ -99,8 +100,18 @@ export declare class LocationsController {
         location_mapping_id: number;
     }, req: Request, res: Response): Promise<Response<any, Record<string, any>>>;
     getAllLocationTypes(dto: ListViewDto, req: any): Promise<unknown>;
+    activateLocationTypes(body: {
+        type_ids?: number[];
+        type_id?: number;
+    }, req: Request, res: Response): Promise<Response<any, Record<string, any>>>;
+    deactivateLocationTypes(body: {
+        type_ids?: number[];
+        type_id?: number;
+    }, req: Request, res: Response): Promise<Response<any, Record<string, any>>>;
+    private setLocationTypesActive;
     createLocationType(body: any, req: Request, res: Response): Promise<Response<any, Record<string, any>>>;
     updateLocationType(body: any, req: Request, res: Response): Promise<Response<any, Record<string, any>>>;
+    bulkDeleteLocationTypes(body: BulkLocationTypeIdsDto, req: Request, res: Response): Promise<Response<any, Record<string, any>>>;
     deleteLocationType(body: {
         type_id: number;
     }, req: Request, res: Response): Promise<Response<any, Record<string, any>>>;

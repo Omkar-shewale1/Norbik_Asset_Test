@@ -22,6 +22,7 @@ const audit_service_1 = require("../audit/audit.service");
 const discovery_permission_guard_1 = require("../rbac/discovery-permission.guard");
 const discovery_permissions_1 = require("../rbac/discovery-permissions");
 const scan_schedule_service_1 = require("./scan-schedule.service");
+const safe_error_message_1 = require("../../common/errors/safe-error-message");
 let ScanScheduleController = class ScanScheduleController {
     constructor(schedules, audit, requestContext) {
         this.schedules = schedules;
@@ -41,7 +42,7 @@ let ScanScheduleController = class ScanScheduleController {
             return { status: true, schedules: await this.schedules.list(schema) };
         }
         catch (error) {
-            return { status: false, message: error?.message ?? String(error), schedules: [] };
+            return { status: false, message: (0, safe_error_message_1.safeErrorMessage)(error), schedules: [] };
         }
     }
     async create(body, req) {

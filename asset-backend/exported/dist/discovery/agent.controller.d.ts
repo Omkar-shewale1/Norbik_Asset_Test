@@ -35,7 +35,7 @@ export declare class AgentController {
     } | {
         status: boolean;
         message: string;
-        error: any;
+        error: string;
     }>;
     register(body: {
         hostname?: string;

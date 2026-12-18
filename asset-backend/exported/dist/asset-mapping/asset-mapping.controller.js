@@ -25,12 +25,14 @@ const create_technical_relationship_dto_1 = require("./dto/create-technical-rela
 const technical_relationship_query_dto_1 = require("./dto/technical-relationship-query.dto");
 const create_governance_rule_dto_1 = require("./dto/create-governance-rule.dto");
 const update_asset_mapping_dto_1 = require("./dto/update-asset-mapping.dto");
+const require_permission_decorator_1 = require("../auth/require-permission.decorator");
 let AssetMappingController = class AssetMappingController {
     constructor(assetMappingService, redisService) {
         this.assetMappingService = assetMappingService;
         this.redisService = redisService;
     }
-    async exportAssetsMappingToExcel(res, page = 1, limit = 10, searchQuery = '', customFiltersStr, asset_id, status) {
+    async exportAssetsMappingToExcel(res, page = 1, limit = 10, searchQuery = '', customFiltersStr, asset_id, status, req) {
+        const branchIds = JSON.parse(req?.cookies?.branch_access || '[]').map(Number);
         let customFilters = {};
         if (customFiltersStr) {
             try {
@@ -40,22 +42,28 @@ let AssetMappingController = class AssetMappingController {
                 throw new common_1.BadRequestException('Invalid JSON in customFilters parameter');
             }
         }
-        const { data } = await this.assetMappingService.findAll(page, limit, searchQuery, customFilters, asset_id, status);
+        const { data } = await this.assetMappingService.findAll(page, limit, searchQuery, customFilters, asset_id, status, branchIds);
         const buffer = await this.assetMappingService.exportFilteredExcelForAssetsMapping(data);
         res.setHeader('Content-Disposition', `attachment;filename=asset-mapping.xlsx`);
         res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
         res.send(buffer);
     }
-    findSingleAsset(mapping_id) {
-        return this.assetMappingService.findSingleAssetMapping(mapping_id);
+    findSingleAsset(mapping_id, req) {
+        const branchIds = JSON.parse(req.cookies?.branch_access || '[]').map(Number);
+        return this.assetMappingService.findSingleAssetMapping(mapping_id, branchIds);
     }
-    getAssignmentLogsBySerial(asset_stocks_unique_id) {
-        return this.assetMappingService.getAssignmentLogsBySerial(asset_stocks_unique_id);
+    getAssignmentLogsBySerial(asset_stocks_unique_id, req) {
+        const branchIds = JSON.parse(req.cookies?.branch_access || '[]').map(Number);
+        return this.assetMappingService.getAssignmentLogsBySerial(asset_stocks_unique_id, branchIds);
     }
-    async getSingleAssetMapping(mapping_id) {
-        return this.assetMappingService.getSingleAssetMapping(mapping_id);
+    async getSingleAssetMapping(mapping_id, req) {
+        const branchIds = JSON.parse(req.cookies?.branch_access || '[]').map(Number);
+        return this.assetMappingService.getSingleAssetMapping(mapping_id, branchIds);
     }
     async assignAssets(dto, req) {
+        if (!Array.isArray(dto?.assignments) || !dto.assignments.length) {
+            throw new common_1.BadRequestException('At least one assignment is required');
+        }
         const organizationID = req.cookies.organization_id;
         const decrypted_organizationID = (0, crypto_utils_1.decrypt)(organizationID);
         const organizationSchema = (0, crypto_utils_1.decrypt)(req.cookies['x-organization-schema']);
@@ -77,6 +85,9 @@ let AssetMappingController = class AssetMappingController {
         return result;
     }
     async reassignAssets(dto, req) {
+        if (!Array.isArray(dto?.reassignments) || !dto.reassignments.length) {
+            throw new common_1.BadRequestException('At least one reassignment is required');
+        }
         const organizationID = req.cookies.organization_id;
         const decrypted_organizationID = (0, crypto_utils_1.decrypt)(organizationID);
         const organizationSchema = (0, crypto_utils_1.decrypt)(req.cookies['x-organization-schema']);
@@ -184,7 +195,8 @@ let AssetMappingController = class AssetMappingController {
     async getAssetRelationships(serialId, req) {
         const organizationSchema = (0, crypto_utils_1.decrypt)(req.cookies['x-organization-schema']);
         const schema = `org_${organizationSchema}`;
-        const data = await this.assetMappingService.getAssetRelationships(Number(serialId), schema);
+        const branchIds = JSON.parse(req.cookies?.branch_access || '[]').map(Number);
+        const data = await this.assetMappingService.getAssetRelationships(Number(serialId), schema, branchIds);
         return {
             status: 'success',
             data,
@@ -194,7 +206,8 @@ let AssetMappingController = class AssetMappingController {
     async getRelationshipTabSummary(serialId, req) {
         const organizationSchema = (0, crypto_utils_1.decrypt)(req.cookies['x-organization-schema']);
         const schema = `org_${organizationSchema}`;
-        const data = await this.assetMappingService.getRelationshipTabSummary(Number(serialId), schema);
+        const branchIds = JSON.parse(req.cookies?.branch_access || '[]').map(Number);
+        const data = await this.assetMappingService.getRelationshipTabSummary(Number(serialId), schema, branchIds);
         return {
             status: 'success',
             data,
@@ -214,7 +227,8 @@ let AssetMappingController = class AssetMappingController {
     async getEligibleTargets(queryDto, req) {
         const organizationSchema = (0, crypto_utils_1.decrypt)(req.cookies['x-organization-schema']);
         const schema = `org_${organizationSchema}`;
-        const result = await this.assetMappingService.getEligibleTargetAssets(queryDto, schema);
+        const branchIds = JSON.parse(req.cookies?.branch_access || '[]').map(Number);
+        const result = await this.assetMappingService.getEligibleTargetAssets(queryDto, schema, branchIds);
         return {
             status: 'success',
             data: result.items,
@@ -320,36 +334,41 @@ __decorate([
     __param(4, (0, common_1.Query)('customFilters')),
     __param(5, (0, common_1.Query)('asset_id')),
     __param(6, (0, common_1.Query)('status')),
+    __param(7, (0, common_1.Req)()),
     __metadata("design:type", Function),
-    __metadata("design:paramtypes", [Object, Number, Number, String, String, Number, String]),
+    __metadata("design:paramtypes", [Object, Number, Number, String, String, Number, String, Object]),
     __metadata("design:returntype", Promise)
 ], AssetMappingController.prototype, "exportAssetsMappingToExcel", null);
 __decorate([
     (0, common_1.Get)('getSingleAssetMapping'),
     (0, common_1.UseGuards)(api_key_guard_1.ApiKeyGuard, jwt_auth_guard_1.JwtAuthGuard),
     __param(0, (0, common_1.Query)('mapping_id')),
+    __param(1, (0, common_1.Req)()),
     __metadata("design:type", Function),
-    __metadata("design:paramtypes", [Number]),
+    __metadata("design:paramtypes", [Number, Object]),
     __metadata("design:returntype", void 0)
 ], AssetMappingController.prototype, "findSingleAsset", null);
 __decorate([
     (0, common_1.Get)('transfer-timeline'),
     (0, common_1.UseGuards)(api_key_guard_1.ApiKeyGuard, jwt_auth_guard_1.JwtAuthGuard),
     __param(0, (0, common_1.Query)('asset_stocks_unique_id')),
+    __param(1, (0, common_1.Req)()),
     __metadata("design:type", Function),
-    __metadata("design:paramtypes", [Number]),
+    __metadata("design:paramtypes", [Number, Object]),
     __metadata("design:returntype", void 0)
 ], AssetMappingController.prototype, "getAssignmentLogsBySerial", null);
 __decorate([
     (0, common_1.Get)('get-single-asset-mapping'),
     (0, common_1.UseGuards)(api_key_guard_1.ApiKeyGuard, jwt_auth_guard_1.JwtAuthGuard),
     __param(0, (0, common_1.Query)('mapping_id')),
+    __param(1, (0, common_1.Req)()),
     __metadata("design:type", Function),
-    __metadata("design:paramtypes", [Number]),
+    __metadata("design:paramtypes", [Number, Object]),
     __metadata("design:returntype", Promise)
 ], AssetMappingController.prototype, "getSingleAssetMapping", null);
 __decorate([
     (0, common_1.Post)('assignAssets'),
+    (0, require_permission_decorator_1.RequirePermission)('Asset Operation', 'ASSIGN', 'Assign Asset'),
     (0, common_1.UseGuards)(api_key_guard_1.ApiKeyGuard, jwt_auth_guard_1.JwtAuthGuard),
     __param(0, (0, common_1.Body)()),
     __param(1, (0, common_1.Req)()),
@@ -359,6 +378,7 @@ __decorate([
 ], AssetMappingController.prototype, "assignAssets", null);
 __decorate([
     (0, common_1.Post)('reassignAssets'),
+    (0, require_permission_decorator_1.RequirePermission)('Asset Operation', 'ASSIGN', 'Assign Asset'),
     (0, common_1.UseGuards)(api_key_guard_1.ApiKeyGuard, jwt_auth_guard_1.JwtAuthGuard),
     __param(0, (0, common_1.Body)()),
     __param(1, (0, common_1.Req)()),
@@ -368,6 +388,7 @@ __decorate([
 ], AssetMappingController.prototype, "reassignAssets", null);
 __decorate([
     (0, common_1.Post)('returnAssets'),
+    (0, require_permission_decorator_1.RequirePermission)('Asset Operation', 'ASSIGN', 'Assign Asset'),
     (0, common_1.UseGuards)(api_key_guard_1.ApiKeyGuard, jwt_auth_guard_1.JwtAuthGuard),
     __param(0, (0, common_1.Body)()),
     __param(1, (0, common_1.Req)()),
@@ -377,6 +398,7 @@ __decorate([
 ], AssetMappingController.prototype, "returnAssets", null);
 __decorate([
     (0, common_1.Post)('returnScrappedAssets'),
+    (0, require_permission_decorator_1.RequirePermission)('Asset Operation', 'ASSIGN', 'Assign Asset'),
     (0, common_1.UseGuards)(api_key_guard_1.ApiKeyGuard, jwt_auth_guard_1.JwtAuthGuard),
     __param(0, (0, common_1.Body)()),
     __param(1, (0, common_1.Req)()),
@@ -386,6 +408,7 @@ __decorate([
 ], AssetMappingController.prototype, "returnScrappedAssets", null);
 __decorate([
     (0, common_1.Post)('remove-mapping-of-serial'),
+    (0, require_permission_decorator_1.RequirePermission)('Asset Operation', 'ASSIGN', 'Assign Asset'),
     (0, common_1.UseGuards)(api_key_guard_1.ApiKeyGuard, jwt_auth_guard_1.JwtAuthGuard),
     __param(0, (0, common_1.Body)()),
     __param(1, (0, common_1.Req)()),
@@ -395,6 +418,7 @@ __decorate([
 ], AssetMappingController.prototype, "removeAssignedAssets", null);
 __decorate([
     (0, common_1.Post)('technical-relationship'),
+    (0, require_permission_decorator_1.RequirePermission)('Single Asset View', 'EDIT', 'Specification'),
     (0, common_1.UseGuards)(api_key_guard_1.ApiKeyGuard, jwt_auth_guard_1.JwtAuthGuard),
     __param(0, (0, common_1.Body)()),
     __param(1, (0, common_1.Req)()),
@@ -446,6 +470,7 @@ __decorate([
 ], AssetMappingController.prototype, "getEligibleTargets", null);
 __decorate([
     (0, common_1.Delete)('technical-relationship/:mappingId'),
+    (0, require_permission_decorator_1.RequirePermission)('Single Asset View', 'EDIT', 'Specification'),
     (0, common_1.UseGuards)(api_key_guard_1.ApiKeyGuard, jwt_auth_guard_1.JwtAuthGuard),
     __param(0, (0, common_1.Param)('mappingId')),
     __param(1, (0, common_1.Req)()),
@@ -481,6 +506,7 @@ __decorate([
 ], AssetMappingController.prototype, "getGovernanceMetadata", null);
 __decorate([
     (0, common_1.Post)('governance'),
+    (0, require_permission_decorator_1.RequirePermission)('Item Settings', 'ADD', 'Relationship Governance'),
     (0, common_1.UseGuards)(api_key_guard_1.ApiKeyGuard, jwt_auth_guard_1.JwtAuthGuard),
     __param(0, (0, common_1.Body)()),
     __param(1, (0, common_1.Req)()),
@@ -490,6 +516,7 @@ __decorate([
 ], AssetMappingController.prototype, "createGovernanceRule", null);
 __decorate([
     (0, common_1.Put)('governance/:governanceId'),
+    (0, require_permission_decorator_1.RequirePermission)('Item Settings', 'ADD', 'Relationship Governance'),
     (0, common_1.UseGuards)(api_key_guard_1.ApiKeyGuard, jwt_auth_guard_1.JwtAuthGuard),
     __param(0, (0, common_1.Param)('governanceId')),
     __param(1, (0, common_1.Body)()),
@@ -500,6 +527,7 @@ __decorate([
 ], AssetMappingController.prototype, "updateGovernanceRule", null);
 __decorate([
     (0, common_1.Delete)('governance/:governanceId'),
+    (0, require_permission_decorator_1.RequirePermission)('Item Settings', 'DELETE', 'Relationship Governance'),
     (0, common_1.UseGuards)(api_key_guard_1.ApiKeyGuard, jwt_auth_guard_1.JwtAuthGuard),
     __param(0, (0, common_1.Param)('governanceId')),
     __param(1, (0, common_1.Req)()),
@@ -509,6 +537,7 @@ __decorate([
 ], AssetMappingController.prototype, "deleteGovernanceRule", null);
 __decorate([
     (0, common_1.Patch)('governance/:governanceId/toggle'),
+    (0, require_permission_decorator_1.RequirePermission)('Item Settings', 'TOGGLE', 'Relationship Governance'),
     (0, common_1.UseGuards)(api_key_guard_1.ApiKeyGuard, jwt_auth_guard_1.JwtAuthGuard),
     __param(0, (0, common_1.Param)('governanceId')),
     __param(1, (0, common_1.Req)()),

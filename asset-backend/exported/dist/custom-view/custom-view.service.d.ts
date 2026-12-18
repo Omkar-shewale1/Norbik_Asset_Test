@@ -23,7 +23,10 @@ export declare class CustomViewService {
         error: any;
         data?: undefined;
     }>;
-    deleteCustomView(id: number): Promise<{
+    deleteCustomView(id: number, caller?: {
+        tenantUserId: number;
+        organizationId?: number;
+    }): Promise<{
         message: string;
     }>;
     getCustomViews(user_id: number, organization_id: number): Promise<CustomView[]>;

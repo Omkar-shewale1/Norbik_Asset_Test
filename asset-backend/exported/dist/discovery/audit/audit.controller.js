@@ -21,6 +21,7 @@ const request_context_service_1 = require("../../common/context/request-context.
 const audit_service_1 = require("./audit.service");
 const discovery_permission_guard_1 = require("../rbac/discovery-permission.guard");
 const discovery_permissions_1 = require("../rbac/discovery-permissions");
+const safe_error_message_1 = require("../../common/errors/safe-error-message");
 let AuditController = class AuditController {
     constructor(audit, requestContext) {
         this.audit = audit;
@@ -50,7 +51,7 @@ let AuditController = class AuditController {
         }
         catch (error) {
             console.error('Discovery audit list error:', error);
-            return { status: false, message: 'Failed to list audit entries', error: error?.message ?? String(error), entries: [], total: 0 };
+            return { status: false, message: 'Failed to list audit entries', error: (0, safe_error_message_1.safeErrorMessage)(error), entries: [], total: 0 };
         }
     }
     async exportCsv(q, res) {

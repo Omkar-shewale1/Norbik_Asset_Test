@@ -25,6 +25,7 @@ const asset_data_service_1 = require("../../assets-data/asset-data/asset-data.se
 const asset_items_service_1 = require("../../assets-data/asset-items/asset-items.service");
 const asset_item_enums_1 = require("../../assets-data/asset-items/entities/asset-item.enums");
 const stocks_service_1 = require("../../assets-data/stocks/stocks.service");
+const safe_error_message_1 = require("../../common/errors/safe-error-message");
 function normalizeSoftwareName(s) {
     return (s || '')
         .toLowerCase()
@@ -311,8 +312,9 @@ let SoftwareInventoryService = SoftwareInventoryService_1 = class SoftwareInvent
             };
         }
         catch (err) {
-            const message = err?.message ?? String(err);
-            this.logger.warn(`software '${sw.name}' on host serial ${ctx.hostSerialId} failed: ${message}`);
+            const rawMessage = err?.message ?? String(err);
+            const message = (0, safe_error_message_1.safeErrorMessage)(err, 'Could not link this software. Please try again.');
+            this.logger.warn(`software '${sw.name}' on host serial ${ctx.hostSerialId} failed: ${rawMessage}`);
             await this.upsertDecision(ctx, sw, key, {
                 maintain_inventory: true,
                 relation_type: relationType,
@@ -583,7 +585,7 @@ let SoftwareInventoryService = SoftwareInventoryService_1 = class SoftwareInvent
     async listForSerial(schema, serialId) {
         this.assertSchema(schema);
         const host = await this.dataSource.query(`SELECT ass.asset_stocks_unique_id, ass.source_device_id, ass.location_id, ass.system_code,
-              COALESCE(ass.asset_serial_title, a.asset_title) AS host_name
+              COALESCE(NULLIF(TRIM(ass.asset_serial_title), ''), a.asset_title) AS host_name
        FROM ${schema}.asset_stock_serials ass
        JOIN ${schema}.assets a ON a.asset_id = ass.asset_id
        WHERE ass.asset_stocks_unique_id = $1 AND ass.is_deleted = 0 LIMIT 1`, [serialId]);
@@ -597,7 +599,7 @@ let SoftwareInventoryService = SoftwareInventoryService_1 = class SoftwareInvent
             : [];
         const decisions = hasDecisions
             ? await this.dataSource.query(`SELECT d.*, ass.system_code AS software_system_code,
-                  COALESCE(ass.asset_serial_title, a.asset_title) AS software_asset_title,
+                  COALESCE(NULLIF(TRIM(ass.asset_serial_title), ''), a.asset_title) AS software_asset_title,
                   ass.current_status_id AS software_status_id
            FROM ${schema}.asset_serial_discovered_software d
            LEFT JOIN ${schema}.asset_stock_serials ass ON ass.asset_stocks_unique_id = d.software_serial_id
@@ -678,7 +680,7 @@ let SoftwareInventoryService = SoftwareInventoryService_1 = class SoftwareInvent
     async trackFromSerial(schema, serialId, input, organizationId, userId, req) {
         this.assertSchema(schema);
         const host = await this.dataSource.query(`SELECT ass.asset_stocks_unique_id, ass.source_device_id, ass.location_id,
-              COALESCE(ass.asset_serial_title, a.asset_title) AS host_name
+              COALESCE(NULLIF(TRIM(ass.asset_serial_title), ''), a.asset_title) AS host_name
        FROM ${schema}.asset_stock_serials ass
        JOIN ${schema}.assets a ON a.asset_id = ass.asset_id
        WHERE ass.asset_stocks_unique_id = $1 AND ass.is_deleted = 0 LIMIT 1`, [serialId]);
@@ -729,7 +731,7 @@ let SoftwareInventoryService = SoftwareInventoryService_1 = class SoftwareInvent
         this.assertSchema(schema);
         const host = await this.dataSource.query(`SELECT ass.asset_stocks_unique_id, ass.source_device_id, ass.asset_item_id,
               a.asset_main_category_id, a.asset_sub_category_id,
-              COALESCE(ass.asset_serial_title, a.asset_title) AS host_name
+              COALESCE(NULLIF(TRIM(ass.asset_serial_title), ''), a.asset_title) AS host_name
        FROM ${schema}.asset_stock_serials ass
        JOIN ${schema}.assets a ON a.asset_id = ass.asset_id
        WHERE ass.asset_stocks_unique_id = $1 AND ass.is_deleted = 0 LIMIT 1`, [serialId]);

@@ -3,5 +3,13 @@
     "x-nextjs-stale-time": "300",
     "x-nextjs-prerender": "1",
     "x-next-cache-tags": "_N_T_/layout,_N_T_/(modules)/layout,_N_T_/(modules)/reports/layout,_N_T_/(modules)/reports/serial-reports/layout,_N_T_/(modules)/reports/serial-reports/ownership-matrix/layout,_N_T_/(modules)/reports/serial-reports/ownership-matrix/page,_N_T_/reports/serial-reports/ownership-matrix"
+  },
+  "routeCache": {
+    "key": "/route-cache/APP_PAGE/ebedaa61526bc9a235fa277467d0c731c9521e357bec631093c2a7ded83f7991/$/reports/serial-reports/ownership-matrix",
+    "owner": {
+      "kind": "APP_PAGE",
+      "sourceRoute": "/(modules)/reports/serial-reports/ownership-matrix/page"
+    },
+    "isFallback": false
   }
 }

@@ -3,5 +3,13 @@
     "x-nextjs-stale-time": "300",
     "x-nextjs-prerender": "1",
     "x-next-cache-tags": "_N_T_/layout,_N_T_/(modules)/layout,_N_T_/(modules)/project/layout,_N_T_/(modules)/project/page,_N_T_/project"
+  },
+  "routeCache": {
+    "key": "/route-cache/APP_PAGE/85157847e8e1f06bc8ad1edc51f46440a624d6f3a0daab5e54d28cec8788f848/$/project",
+    "owner": {
+      "kind": "APP_PAGE",
+      "sourceRoute": "/(modules)/project/page"
+    },
+    "isFallback": false
   }
 }

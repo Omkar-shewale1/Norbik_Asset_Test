@@ -22,6 +22,7 @@ const audit_service_1 = require("../audit/audit.service");
 const discovery_permission_guard_1 = require("../rbac/discovery-permission.guard");
 const discovery_permissions_1 = require("../rbac/discovery-permissions");
 const compliance_service_1 = require("./compliance.service");
+const safe_error_message_1 = require("../../common/errors/safe-error-message");
 let ComplianceController = class ComplianceController {
     constructor(compliance, audit, requestContext) {
         this.compliance = compliance;
@@ -39,7 +40,7 @@ let ComplianceController = class ComplianceController {
             return { status: true, ...(await this.compliance.summary(this.resolveSchema())) };
         }
         catch (error) {
-            return { status: false, message: 'Failed to load summary', error: error?.message ?? String(error), policies: [], totals: {}, topDevices: [] };
+            return { status: false, message: 'Failed to load summary', error: (0, safe_error_message_1.safeErrorMessage)(error), policies: [], totals: {}, topDevices: [] };
         }
     }
     async policies() {
@@ -47,7 +48,7 @@ let ComplianceController = class ComplianceController {
             return { status: true, policies: await this.compliance.listPolicies(this.resolveSchema()) };
         }
         catch (error) {
-            return { status: false, message: 'Failed to list policies', error: error?.message ?? String(error), policies: [] };
+            return { status: false, message: 'Failed to list policies', error: (0, safe_error_message_1.safeErrorMessage)(error), policies: [] };
         }
     }
     async createPolicy(body, req) {
@@ -79,7 +80,7 @@ let ComplianceController = class ComplianceController {
             return { status: true, ...(await this.compliance.listFindings(this.resolveSchema(), { status, policyId, deviceId, severity, limit: limit ? Number(limit) : undefined, offset: offset ? Number(offset) : undefined })) };
         }
         catch (error) {
-            return { status: false, message: 'Failed to list findings', error: error?.message ?? String(error), findings: [], total: 0 };
+            return { status: false, message: 'Failed to list findings', error: (0, safe_error_message_1.safeErrorMessage)(error), findings: [], total: 0 };
         }
     }
     async waive(id, body, req) {
@@ -105,7 +106,7 @@ let ComplianceController = class ComplianceController {
             return { status: true, protected: await this.compliance.listProtected(this.resolveSchema()) };
         }
         catch (error) {
-            return { status: false, message: 'Failed to list protected software', error: error?.message ?? String(error), protected: [] };
+            return { status: false, message: 'Failed to list protected software', error: (0, safe_error_message_1.safeErrorMessage)(error), protected: [] };
         }
     }
     async addProtected(body, req) {

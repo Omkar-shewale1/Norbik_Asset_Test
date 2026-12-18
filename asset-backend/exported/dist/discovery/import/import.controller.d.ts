@@ -25,8 +25,8 @@ export declare class DiscoveryImportController {
         };
     } | {
         status: boolean;
-        message: any;
-        error: any;
+        message: string;
+        error: string;
     }>;
     execute(dto: ExecuteImportDto, req: Request): Promise<{
         status: boolean;
@@ -40,7 +40,7 @@ export declare class DiscoveryImportController {
         };
     } | {
         status: boolean;
-        message: any;
-        error: any;
+        message: string;
+        error: string;
     }>;
 }

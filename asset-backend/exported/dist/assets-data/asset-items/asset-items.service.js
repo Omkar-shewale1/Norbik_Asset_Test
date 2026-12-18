@@ -48,12 +48,11 @@ Object.defineProperty(exports, "__esModule", { value: true });
 exports.AssetItemsService = void 0;
 const common_1 = require("@nestjs/common");
 const typeorm_1 = require("@nestjs/typeorm");
-const fs = __importStar(require("fs"));
-const path = __importStar(require("path"));
 const database_service_1 = require("../../dynamic-schema/database.service");
 const organizational_user_entity_1 = require("../../organizational-profile/entity/organizational-user.entity");
 const typeorm_2 = require("typeorm");
 const XlsxPopulate = __importStar(require("xlsx-populate"));
+const excel_export_formatting_1 = require("../../common/excel/excel-export-formatting");
 const asset_item_entity_1 = require("./entities/asset-item.entity");
 const asset_categories_service_1 = require("../asset-categories/asset-categories.service");
 const asset_subcategories_service_1 = require("../asset-subcategories/asset-subcategories.service");
@@ -83,6 +82,7 @@ const branch_access_1 = require("../../branch-access/branch-access");
 const cache_key_util_1 = require("../../common/redis/cache-key.util");
 const policy_attribute_entity_1 = require("../../organizational-profile/entity/policy-builder/policy-attribute.entity");
 const special_permission_master_1 = require("../../organizational-profile/entity/policy-builder/special-permission-master");
+const safe_error_message_1 = require("../../common/errors/safe-error-message");
 var ItemType;
 (function (ItemType) {
     ItemType["PHYSICAL"] = "Physical";
@@ -1494,8 +1494,8 @@ let AssetItemsService = class AssetItemsService {
                 errorAssets.push({
                     row: rowIndex + 1,
                     asset_title: displayName || dto?.['Display Name'] || 'N/A',
-                    reason: error.message,
-                    error: error.message,
+                    reason: (0, safe_error_message_1.safeErrorMessage)(error),
+                    error: (0, safe_error_message_1.safeErrorMessage)(error),
                 });
             }
         }
@@ -1564,7 +1564,7 @@ let AssetItemsService = class AssetItemsService {
         }
         catch (error) {
             const reason = error?.response?.message ||
-                error?.message ||
+                (0, safe_error_message_1.safeErrorMessage)(error) ||
                 'Stock could not be created';
             await this.removeOrphanImportAssets(savedAssets.map((a) => a.asset_id));
             rowMeta.forEach((m) => errorAssets.push({
@@ -1633,8 +1633,74 @@ let AssetItemsService = class AssetItemsService {
         await this.redisService.incr(`serials_version:${schema}`);
         await this.dropdownCache.invalidate(dropdown_entities_1.DROPDOWN.ITEM);
     }
+    async loadItemHierarchyCounts(branchIds, selfUserId) {
+        const itemQb = this.serialRepo
+            .createQueryBuilder('serial')
+            .select('serial.asset_item_id', 'id')
+            .addSelect('COUNT(serial.asset_stocks_unique_id)', 'count')
+            .where('serial.is_deleted = 0');
+        const subQb = this.serialRepo
+            .createQueryBuilder('serial')
+            .leftJoin('serial.asset_data', 'asset')
+            .select('asset.asset_sub_category_id', 'id')
+            .addSelect('COUNT(serial.asset_stocks_unique_id)', 'count')
+            .where('serial.is_deleted = 0')
+            .andWhere('asset.asset_is_deleted = 0');
+        const catQb = this.serialRepo
+            .createQueryBuilder('serial')
+            .innerJoin('serial.asset_data', 'asset')
+            .innerJoin('asset.asset_item', 'item')
+            .select('item.main_category_id', 'id')
+            .addSelect('COUNT(serial.asset_stocks_unique_id)', 'count')
+            .where('serial.is_deleted = 0')
+            .andWhere('asset.asset_is_deleted = 0')
+            .andWhere('item.is_deleted = 0');
+        for (const qb of [itemQb, subQb, catQb]) {
+            (0, branch_access_1.applyBranchFilter)({ qb, entityKey: 'AssetStockSerials', branchIds, allowUnscoped: true });
+            if (selfUserId != null) {
+                qb.andWhere('serial.created_by = :selfUserId', { selfUserId });
+            }
+        }
+        itemQb.groupBy('serial.asset_item_id');
+        subQb.groupBy('asset.asset_sub_category_id');
+        catQb.groupBy('item.main_category_id');
+        const toMap = (rows) => Object.fromEntries(rows.map((r) => [r.id, Number(r.count)]));
+        const [itemRows, subRows, catRows] = await Promise.all([
+            itemQb.getRawMany(),
+            subQb.getRawMany(),
+            catQb.getRawMany(),
+        ]);
+        return { item: toMap(itemRows), sub: toMap(subRows), cat: toMap(catRows) };
+    }
+    async resolveHierarchySelfAccess(userId, schema) {
+        if (!userId || !schema) {
+            throw new Error('User or schema missing for item hierarchy scope');
+        }
+        const rows = await this.dataSource.query(`SELECT role_id FROM ${schema}.users WHERE user_id = $1 LIMIT 1`, [userId]);
+        const roleId = rows?.[0]?.role_id;
+        if (roleId == null) {
+            throw new Error('User role not found for item hierarchy scope');
+        }
+        const selfPermission = await this.specialPermissionRepo.findOne({
+            where: { attr_key: 'view_self_added_assets' },
+            select: ['id'],
+        });
+        if (!selfPermission)
+            return false;
+        const selfPolicy = await this.policyAttrRepo
+            .createQueryBuilder('pa')
+            .where('pa.role_id = :roleId', { roleId: roleId.toString() })
+            .andWhere('pa.special_permission_master_id = :spId', {
+            spId: selfPermission.id,
+        })
+            .getOne();
+        return !!selfPolicy;
+    }
     async getItemData(payload) {
         const { search, customFilters = {} } = payload;
+        const branchIds = (payload.branchIds ?? []).map(Number);
+        const hasSelfAccess = await this.resolveHierarchySelfAccess(payload.userId, payload.schema);
+        const selfUserId = hasSelfAccess ? Number(payload.userId) : undefined;
         const { status = ['All'] } = customFilters;
         console.log('search', search);
         console.log('customFilters', customFilters);
@@ -1642,6 +1708,8 @@ let AssetItemsService = class AssetItemsService {
             scope: 'item-hierarchy',
             search: search ?? '',
             status,
+            branchIds: [...branchIds].sort((a, b) => a - b),
+            selfUserId: selfUserId ?? null,
         });
         const cachedHierarchy = await this.redisService.get(cacheKey);
         if (cachedHierarchy) {
@@ -1671,34 +1739,16 @@ let AssetItemsService = class AssetItemsService {
         }
         query.orderBy('item.asset_item_name', 'ASC');
         const categories = await query.getMany();
-        const itemCounts = await this.serialRepo
-            .createQueryBuilder('serial')
-            .select('serial.asset_item_id', 'id')
-            .addSelect('COUNT(serial.asset_stocks_unique_id)', 'count')
-            .where('serial.is_deleted = 0')
-            .groupBy('serial.asset_item_id')
-            .getRawMany();
-        const subCounts = await this.serialRepo
-            .createQueryBuilder('serial')
-            .leftJoin('serial.asset_data', 'asset')
-            .select('asset.asset_sub_category_id', 'id')
-            .addSelect('COUNT(serial.asset_stocks_unique_id)', 'count')
-            .where('serial.is_deleted = 0')
-            .andWhere('asset.asset_is_deleted = 0')
-            .groupBy('asset.asset_sub_category_id')
-            .getRawMany();
-        const catCounts = await this.serialRepo
-            .createQueryBuilder('serial')
-            .leftJoin('serial.asset_data', 'asset')
-            .select('asset.asset_main_category_id', 'id')
-            .addSelect('COUNT(serial.asset_stocks_unique_id)', 'count')
-            .where('serial.is_deleted = 0')
-            .andWhere('asset.asset_is_deleted = 0')
-            .groupBy('asset.asset_main_category_id')
-            .getRawMany();
-        const itemCountMap = Object.fromEntries(itemCounts.map((r) => [r.id, Number(r.count)]));
-        const subCountMap = Object.fromEntries(subCounts.map((r) => [r.id, Number(r.count)]));
-        const catCountMap = Object.fromEntries(catCounts.map((r) => [r.id, Number(r.count)]));
+        const scopedCounts = await this.loadItemHierarchyCounts(branchIds, selfUserId);
+        const unscopedCounts = branchIds.length || selfUserId != null
+            ? await this.loadItemHierarchyCounts([])
+            : scopedCounts;
+        const itemCountMap = unscopedCounts.item;
+        const subCountMap = unscopedCounts.sub;
+        const catCountMap = unscopedCounts.cat;
+        const itemDisplayMap = scopedCounts.item;
+        const subDisplayMap = scopedCounts.sub;
+        const catDisplayMap = scopedCounts.cat;
         const result = categories.map((cat) => ({
             main_category_id: cat.main_category_id,
             main_category_name: cat.main_category_name,
@@ -1706,7 +1756,9 @@ let AssetItemsService = class AssetItemsService {
             is_active: cat.is_active,
             created_at: cat.created_at,
             main_category_icon: cat.main_category_icon,
-            asset_count: catCountMap[cat.main_category_id] || 0,
+            asset_count: catDisplayMap[cat.main_category_id] || 0,
+            canDelete: !(catCountMap[cat.main_category_id] > 0),
+            canDeactivate: !(catCountMap[cat.main_category_id] > 0),
             subcategories: (cat.subcategories || []).map((sub) => ({
                 sub_category_id: sub.sub_category_id,
                 sub_category_name: sub.sub_category_name,
@@ -1715,7 +1767,9 @@ let AssetItemsService = class AssetItemsService {
                 is_active: sub.is_active,
                 created_at: sub.created_at,
                 sub_category_icon: sub.sub_category_icon,
-                asset_count: subCountMap[sub.sub_category_id] || 0,
+                asset_count: subDisplayMap[sub.sub_category_id] || 0,
+                canDelete: !(subCountMap[sub.sub_category_id] > 0),
+                canDeactivate: !(subCountMap[sub.sub_category_id] > 0),
                 items: (sub.items || []).map((item) => ({
                     asset_item_id: item.asset_item_id,
                     name: item.asset_item_name,
@@ -1736,7 +1790,9 @@ let AssetItemsService = class AssetItemsService {
                     preferred_method: item.preffered_method,
                     is_active: item.is_active,
                     asset_item_icon: item.asset_item_icon,
-                    asset_count: itemCountMap[item.asset_item_id] || 0,
+                    asset_count: itemDisplayMap[item.asset_item_id] || 0,
+                    canDelete: !(itemCountMap[item.asset_item_id] > 0),
+                    canDeactivate: !(itemCountMap[item.asset_item_id] > 0),
                 })),
             })),
         }));
@@ -1945,7 +2001,30 @@ let AssetItemsService = class AssetItemsService {
             details: results,
         };
     }
+    async getItemsInUseUnscoped(itemIds) {
+        const ids = (itemIds || [])
+            .map((id) => Number(id))
+            .filter((id) => Number.isFinite(id));
+        if (ids.length === 0) {
+            return { stockInUse: new Set(), assigned: new Set() };
+        }
+        const rows = await this.serialRepo
+            .createQueryBuilder('serial')
+            .select('serial.asset_item_id', 'asset_item_id')
+            .where('serial.asset_item_id IN (:...ids)', { ids })
+            .andWhere('serial.is_deleted = 0')
+            .andWhere('serial.is_active = 1')
+            .groupBy('serial.asset_item_id')
+            .getRawMany();
+        const assigned = await this.entityLookupService.getItemIdsWithAssignedAssets(ids);
+        return {
+            stockInUse: new Set(rows.map((r) => Number(r.asset_item_id))),
+            assigned,
+        };
+    }
     async deactivateItems(asset_item_ids) {
+        const ITEM_IN_USE_MSG = 'Item is in use and cannot be marked inactive (it may be used in other branches).';
+        const usage = await this.getItemsInUseUnscoped(asset_item_ids);
         const results = [];
         const itemsToDeactivate = [];
         for (const id of asset_item_ids) {
@@ -1966,6 +2045,15 @@ let AssetItemsService = class AssetItemsService {
                     id,
                     status: 'failed',
                     message: 'Item is already inactive.',
+                    name: item.asset_item_name,
+                });
+                continue;
+            }
+            if (usage.stockInUse.has(Number(id))) {
+                results.push({
+                    id,
+                    status: 'failed',
+                    message: ITEM_IN_USE_MSG,
                     name: item.asset_item_name,
                 });
                 continue;
@@ -1999,6 +2087,10 @@ let AssetItemsService = class AssetItemsService {
         else {
             message = 'No items were deactivated';
         }
+        const skippedInUse = results.filter((r) => r.status === 'failed' && r.message === ITEM_IN_USE_MSG).length;
+        if (skippedInUse > 0) {
+            message += ` ${skippedInUse} skipped: in use and cannot be marked inactive.`;
+        }
         console.log('REDIS UPDATE:ITEM-DEACTIVE');
         await this.dropdownCache.invalidate(dropdown_entities_1.DROPDOWN.ITEM);
         return {
@@ -2017,6 +2109,10 @@ let AssetItemsService = class AssetItemsService {
         item.main_category_id = main_category_id;
         item.sub_category_id = sub_category_id ?? null;
         await this.assetItemRepository.save(item);
+        await this.dataSource.getRepository(asset_datum_entity_1.AssetDatum).update({ asset_item_id }, {
+            asset_main_category_id: main_category_id,
+            asset_sub_category_id: sub_category_id ?? null,
+        });
         await this.dropdownCache.invalidate(dropdown_entities_1.DROPDOWN.ITEM);
         return item;
     }
@@ -2218,7 +2314,8 @@ let AssetItemsService = class AssetItemsService {
             console.time('MAIN_QUERY');
             const qb = buildBaseQuery(this.assetItemRepository.createQueryBuilder('asset_items'));
             applySearchAndFilters(qb);
-            qb.addSelect((subQ) => {
+            const assetCountSubQ = qb.subQuery();
+            ((subQ) => {
                 subQ
                     .select('COUNT(serial.asset_stocks_unique_id)')
                     .from(asset_stock_serials_entity_1.AssetStockSerials, 'serial')
@@ -2237,7 +2334,10 @@ let AssetItemsService = class AssetItemsService {
                     });
                 }
                 return subQ;
-            }, 'asset_count');
+            })(assetCountSubQ);
+            const assetCountSql = assetCountSubQ.getQuery();
+            qb.addSelect(assetCountSql, 'asset_count');
+            qb.setParameters(assetCountSubQ.getParameters());
             const sortableMap = {
                 asset_item_id: 'asset_items.asset_item_id',
                 asset_item_name: 'asset_items.asset_item_name',
@@ -2246,12 +2346,13 @@ let AssetItemsService = class AssetItemsService {
                 main_category_name: 'main_category.main_category_name',
                 sub_category_name: 'sub_category.sub_category_name',
                 item_type: 'asset_items.item_type',
+                asset_count: assetCountSql,
             };
             const idColumn = 'asset_item_id';
             const idDbColumn = 'asset_items.asset_item_id';
             const defaultSort = { column: 'asset_item_name', order: 'ASC' };
-            const assetCountSort = sortArray.find((s) => s.column === 'asset_count');
-            const keysetSort = sortArray.filter((s) => s.column !== 'asset_count' && sortableMap[s.column]);
+            const keysetSort = sortArray.filter((s) => sortableMap[s.column]);
+            const timestampSort = (keysetSort[0]?.column ?? defaultSort.column) === 'created_at';
             console.timeEnd('MAIN_QUERY');
             console.time('CURSOR_PAGINATION');
             let plan;
@@ -2263,6 +2364,7 @@ let AssetItemsService = class AssetItemsService {
                     defaultSort,
                     idColumn,
                     idDbColumn,
+                    timestampSort,
                     cursor: null,
                     direction: 'prev',
                 });
@@ -2275,6 +2377,7 @@ let AssetItemsService = class AssetItemsService {
                     defaultSort,
                     idColumn,
                     idDbColumn,
+                    timestampSort,
                     cursor: null,
                     direction: 'next',
                 });
@@ -2288,6 +2391,7 @@ let AssetItemsService = class AssetItemsService {
                     defaultSort,
                     idColumn,
                     idDbColumn,
+                    timestampSort,
                     cursor: cursorToken,
                     direction,
                 });
@@ -2295,10 +2399,26 @@ let AssetItemsService = class AssetItemsService {
             const result = usingOffset
                 ? await qb.getRawAndEntities()
                 : await qb.limit(limit + 1).getRawAndEntities();
-            const mergedRows = result.entities.map((entity, index) => ({
-                ...entity,
-                asset_count: Number(result.raw[index]?.asset_count || 0),
-            }));
+            const usage = await this.getItemsInUseUnscoped(result.entities.map((e) => Number(e.asset_item_id)));
+            const mergedRows = result.entities.map((entity, index) => {
+                const itemId = Number(entity.asset_item_id);
+                return {
+                    ...entity,
+                    asset_count: Number(result.raw[index]?.asset_count || 0),
+                    canDeactivate: !usage.stockInUse.has(itemId),
+                    canDelete: !usage.stockInUse.has(itemId) && !usage.assigned.has(itemId),
+                };
+            });
+            const rawById = new Map(result.raw.map((r) => [String(r.asset_items_asset_item_id), r]));
+            const sortRawKey = plan.sortColumn === 'asset_count'
+                ? 'asset_count'
+                : (sortableMap[plan.sortColumn] || '').replace('.', '_');
+            const cursorOf = (row) => row
+                ? (0, keyset_pagination_1.encodeCursor)({
+                    v: rawById.get(String(row[idColumn]))?.[sortRawKey] ?? null,
+                    id: row[idColumn],
+                })
+                : null;
             console.timeEnd('CURSOR_PAGINATION');
             console.time('DATA_MAPPING');
             const totalPages = total > 0 ? Math.max(1, Math.ceil(total / limit)) : 1;
@@ -2311,18 +2431,8 @@ let AssetItemsService = class AssetItemsService {
                 meta = (0, keyset_pagination_1.buildListMeta)({
                     page: {
                         data,
-                        startCursor: first
-                            ? (0, keyset_pagination_1.encodeCursor)({
-                                v: first[plan.sortColumn] ?? null,
-                                id: first[idColumn],
-                            })
-                            : null,
-                        endCursor: last
-                            ? (0, keyset_pagination_1.encodeCursor)({
-                                v: last[plan.sortColumn] ?? null,
-                                id: last[idColumn],
-                            })
-                            : null,
+                        startCursor: cursorOf(first),
+                        endCursor: cursorOf(last),
                         hasNextPage: jumpPage < totalPages,
                         hasPrevPage: jumpPage > 1,
                     },
@@ -2340,6 +2450,8 @@ let AssetItemsService = class AssetItemsService {
                     hadCursor: !!cursorToken,
                 });
                 data = page.data;
+                page.startCursor = cursorOf(data[0]);
+                page.endCursor = cursorOf(data[data.length - 1]);
                 if (jumpToLast) {
                     page.hasNextPage = false;
                     page.hasPrevPage = total > data.length;
@@ -2350,11 +2462,6 @@ let AssetItemsService = class AssetItemsService {
                     total,
                     currentPage: jumpToLast ? totalPages : 1,
                 });
-            }
-            if (assetCountSort) {
-                data = data.sort((a, b) => assetCountSort.order?.toUpperCase() === 'DESC'
-                    ? b.asset_count - a.asset_count
-                    : a.asset_count - b.asset_count);
             }
             console.timeEnd('DATA_MAPPING');
             const response = {
@@ -2553,27 +2660,24 @@ let AssetItemsService = class AssetItemsService {
                 main_category_name: 'main_category.main_category_name',
                 sub_category_name: 'sub_category.sub_category_name',
                 item_type: 'asset_items.item_type',
+                asset_count: 'asset_count',
             };
-            const assetCountSort = sortArray.find((s) => s.column === 'asset_count');
-            const dbSorts = sortArray.filter((s) => s.column !== 'asset_count' && sortableMap[s.column]);
+            const dbSorts = sortArray.filter((s) => sortableMap[s.column]);
+            const direction = (s) => s?.order?.toUpperCase() === 'DESC' ? 'DESC' : 'ASC';
             if (dbSorts.length > 0) {
                 dbSorts.forEach((s) => {
-                    qb.addOrderBy(sortableMap[s.column], s.order?.toUpperCase() === 'DESC' ? 'DESC' : 'ASC');
+                    qb.addOrderBy(sortableMap[s.column], (0, keyset_pagination_1.statusSortOrder)(sortableMap[s.column], direction(s)), direction(s) === 'DESC' ? 'NULLS LAST' : 'NULLS FIRST');
                 });
             }
             else {
                 qb.addOrderBy('asset_items.asset_item_name', 'ASC');
             }
+            qb.addOrderBy('asset_items.asset_item_id', direction(dbSorts[0]));
             const result = await qb.getRawAndEntities();
-            let data = result.entities.map((entity, index) => ({
+            const data = result.entities.map((entity, index) => ({
                 ...entity,
                 asset_count: Number(result.raw[index]?.asset_count || 0),
             }));
-            if (assetCountSort) {
-                data = data.sort((a, b) => assetCountSort.order?.toUpperCase() === 'DESC'
-                    ? b.asset_count - a.asset_count
-                    : a.asset_count - b.asset_count);
-            }
             const workbook = await XlsxPopulate.fromBlankAsync();
             const sheet = workbook.sheet(0);
             sheet.name('Asset Items');
@@ -2698,6 +2802,7 @@ let AssetItemsService = class AssetItemsService {
                 });
                 sheet.column(colIdx + 1).width(Math.min(Math.max(maxLen + 4, 12), 40));
             });
+            (0, excel_export_formatting_1.formatExcelTable)(sheet);
             return await workbook.outputAsync();
         }
         catch (error) {
@@ -2754,7 +2859,7 @@ let AssetItemsService = class AssetItemsService {
         }
         catch (error) {
             console.error('Error fetching active asset items:', error);
-            throw new common_1.BadRequestException(`Error fetching active asset items: ${error.message}`);
+            throw new common_1.BadRequestException(`Error fetching active asset items: ${(0, safe_error_message_1.safeErrorMessage)(error)}`);
         }
     }
     async fetchAllActiveItems2(searchQuery, category = [], subCategory = [], branchIds = [], userId, schema) {
@@ -2889,7 +2994,7 @@ let AssetItemsService = class AssetItemsService {
         }
         catch (error) {
             console.error('Error fetching active asset items:', error);
-            throw new common_1.BadRequestException(`Error fetching active asset items: ${error.message}`);
+            throw new common_1.BadRequestException(`Error fetching active asset items: ${(0, safe_error_message_1.safeErrorMessage)(error)}`);
         }
     }
     async exportFilteredExcelForAssetItems({ search, filters, }) {
@@ -2982,6 +3087,7 @@ let AssetItemsService = class AssetItemsService {
         headers.forEach((_, i) => {
             sheet.column(i + 1).width(headers[i].length + 10);
         });
+        (0, excel_export_formatting_1.formatExcelTable)(sheet);
         return await workbook.outputAsync();
     }
     async exportItemsCSV() {
@@ -3227,15 +3333,11 @@ let AssetItemsService = class AssetItemsService {
         }
     }
     async saveItemIcon(file) {
-        const ext = file.mimetype === 'image/svg+xml' ? 'svg' : file.mimetype.split('/')[1];
-        const fileName = `item-${Date.now()}.${ext}`;
-        const uploadDir = path.join(process.cwd(), 'uploads');
-        if (!fs.existsSync(uploadDir)) {
-            fs.mkdirSync(uploadDir, { recursive: true });
+        const storedPath = file?.storedPath;
+        if (!storedPath) {
+            throw new common_1.BadRequestException('Icon could not be saved.');
         }
-        const savePath = path.join(uploadDir, fileName);
-        fs.writeFileSync(savePath, file.buffer);
-        return `/uploads/${fileName}`;
+        return storedPath;
     }
     async generateItemTemplate() {
         try {
@@ -3464,7 +3566,7 @@ let AssetItemsService = class AssetItemsService {
                 console.error('❌ [ERROR] Exception while saving item:', err);
                 errorItems.push({
                     ...dto,
-                    reason: 'Exception while saving item: ' + err.message,
+                    reason: 'Exception while saving item: ' + (0, safe_error_message_1.safeErrorMessage)(err),
                 });
             }
         }
@@ -3564,7 +3666,7 @@ let AssetItemsService = class AssetItemsService {
             return {
                 status: 500,
                 message: 'An error occurred while fetching the item',
-                error: error.message,
+                error: (0, safe_error_message_1.safeErrorMessage)(error),
             };
         }
         finally {
@@ -3659,7 +3761,7 @@ let AssetItemsService = class AssetItemsService {
             return {
                 status: 500,
                 message: 'An error occurred while fetching the item',
-                error: error.message,
+                error: (0, safe_error_message_1.safeErrorMessage)(error),
             };
         }
         finally {
@@ -3932,6 +4034,7 @@ let AssetItemsService = class AssetItemsService {
         }
         const results = [];
         const itemsToDelete = [];
+        const usage = await this.getItemsInUseUnscoped(itemIds);
         for (const id of itemIds) {
             const existingItem = await this.assetItemRepository.findOne({
                 where: { asset_item_id: id },
@@ -3944,7 +4047,7 @@ let AssetItemsService = class AssetItemsService {
                 });
                 continue;
             }
-            const isAssigned = await this.entityLookupService.checkItemHaveAssignedAsset(id);
+            const isAssigned = usage.stockInUse.has(Number(id)) || usage.assigned.has(Number(id));
             if (isAssigned) {
                 results.push({
                     id,
@@ -4070,7 +4173,7 @@ let AssetItemsService = class AssetItemsService {
             };
         }
         catch (error) {
-            throw new common_1.BadRequestException(`Error fetching asset blocks: ${error.message}`);
+            throw new common_1.BadRequestException(`Error fetching asset blocks: ${(0, safe_error_message_1.safeErrorMessage)(error)}`);
         }
     }
     async exportAssetItemsExcel(dto) {
@@ -4187,6 +4290,7 @@ let AssetItemsService = class AssetItemsService {
             headers.forEach((header, i) => {
                 sheet.column(i + 1).width(Math.max(header.length + 10, 15));
             });
+            (0, excel_export_formatting_1.formatExcelTable)(sheet);
             return await workbook.outputAsync();
         }
         catch (error) {

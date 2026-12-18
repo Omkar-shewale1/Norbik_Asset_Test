@@ -3,5 +3,13 @@
     "x-nextjs-stale-time": "300",
     "x-nextjs-prerender": "1",
     "x-next-cache-tags": "_N_T_/layout,_N_T_/(modules)/layout,_N_T_/(modules)/barcode-management/layout,_N_T_/(modules)/barcode-management/page,_N_T_/barcode-management"
+  },
+  "routeCache": {
+    "key": "/route-cache/APP_PAGE/1650f9889b504c88d901e1377c9f40adae660f6e40ba90f1b9c0dcff39fac1c1/$/barcode-management",
+    "owner": {
+      "kind": "APP_PAGE",
+      "sourceRoute": "/(modules)/barcode-management/page"
+    },
+    "isFallback": false
   }
 }

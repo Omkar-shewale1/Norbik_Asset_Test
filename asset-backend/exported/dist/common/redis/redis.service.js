@@ -14,6 +14,7 @@ exports.tenantScopedKey = tenantScopedKey;
 const common_1 = require("@nestjs/common");
 const ioredis_1 = __importDefault(require("ioredis"));
 const request_context_service_1 = require("../context/request-context.service");
+const safe_error_message_1 = require("../errors/safe-error-message");
 function tenantScopedKey(key) {
     const schema = (0, request_context_service_1.currentTenantSchema)();
     if (!schema || (process.env.REDIS_TENANT_PREFIX || '').toLowerCase() === 'off')
@@ -39,6 +40,27 @@ let RedisService = class RedisService {
         }
         catch {
             return 0;
+        }
+    }
+    async incrWithExpiry(key, ttlSeconds) {
+        try {
+            const scoped = tenantScopedKey(key);
+            const val = await this.client.incr(scoped);
+            if (val === 1 || (await this.client.ttl(scoped)) === -1) {
+                await this.client.expire(scoped, ttlSeconds);
+            }
+            return val;
+        }
+        catch {
+            return 0;
+        }
+    }
+    async ttl(key) {
+        try {
+            return await this.client.ttl(tenantScopedKey(key));
+        }
+        catch {
+            return -2;
         }
     }
     async get(key) {
@@ -110,7 +132,7 @@ let RedisService = class RedisService {
         }
         catch (error) {
             console.error(`[Redis] Failed to delete pattern ${pattern}:`, error);
-            return { success: false, deletedCount: 0, error: error.message };
+            return { success: false, deletedCount: 0, error: (0, safe_error_message_1.safeErrorMessage)(error) };
         }
     }
     async delByPatternInTenant(schema, pattern) {

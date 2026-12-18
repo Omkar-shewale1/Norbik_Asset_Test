@@ -23,6 +23,7 @@ const ad_service_1 = require("./ad.service");
 const discovery_service_1 = require("../discovery.service");
 const discovery_permission_guard_1 = require("../rbac/discovery-permission.guard");
 const discovery_permissions_1 = require("../rbac/discovery-permissions");
+const safe_error_message_1 = require("../../common/errors/safe-error-message");
 let AdController = class AdController {
     constructor(ad, audit, requestContext) {
         this.ad = ad;
@@ -41,7 +42,7 @@ let AdController = class AdController {
             return { status: true, config: await this.ad.getConfig(this.resolveSchema()) };
         }
         catch (error) {
-            return { status: false, message: 'Failed to load AD config', error: error?.message ?? String(error) };
+            return { status: false, message: 'Failed to load AD config', error: (0, safe_error_message_1.safeErrorMessage)(error) };
         }
     }
     async save(body, req) {
@@ -117,7 +118,7 @@ let AdController = class AdController {
             return { status: true, computers: await this.ad.listComputers(this.resolveSchema(), search) };
         }
         catch (error) {
-            return { status: false, message: 'Failed to list AD computers', error: error?.message ?? String(error), computers: [] };
+            return { status: false, message: 'Failed to list AD computers', error: (0, safe_error_message_1.safeErrorMessage)(error), computers: [] };
         }
     }
 };

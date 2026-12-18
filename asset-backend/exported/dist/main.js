@@ -38,6 +38,8 @@ var __importDefault = (this && this.__importDefault) || function (mod) {
 Object.defineProperty(exports, "__esModule", { value: true });
 const dotenv = __importStar(require("dotenv"));
 dotenv.config();
+const security_env_check_1 = require("./common/config/security-env.check");
+(0, security_env_check_1.assertSecurityEnv)();
 const core_1 = require("@nestjs/core");
 const cookie_parser_1 = __importDefault(require("cookie-parser"));
 const helmet_1 = __importDefault(require("helmet"));
@@ -45,6 +47,8 @@ const app_module_1 = require("./app.module");
 const cookie_config_1 = require("./common/config/cookie.config");
 const cookie_namespace_1 = require("./common/session/cookie-namespace");
 const session_binding_1 = require("./common/session/session-binding");
+const uploads_access_guard_1 = require("./common/session/uploads-access-guard");
+const uploads_static_headers_1 = require("./common/upload/uploads-static-headers");
 const swagger_1 = require("@nestjs/swagger");
 const bodyParser = __importStar(require("body-parser"));
 const express = __importStar(require("express"));
@@ -58,7 +62,10 @@ async function bootstrap() {
         contentSecurityPolicy: process.env.NODE_ENV === 'production' ? undefined : false,
     }));
     if (process.env.TRUST_PROXY !== 'false') {
-        app.getHttpAdapter().getInstance().set('trust proxy', 1);
+        const trustProxy = process.env.TRUST_PROXY && process.env.TRUST_PROXY !== 'true'
+            ? process.env.TRUST_PROXY
+            : 'loopback';
+        app.getHttpAdapter().getInstance().set('trust proxy', trustProxy);
     }
     const corsOrigins = (process.env.CORS_ORIGINS ?? '')
         .split(',')
@@ -74,15 +81,17 @@ async function bootstrap() {
         credentials: true,
         exposedHeaders: ['Content-Disposition'],
     });
-    app.use('/uploads', express.static((0, path_1.join)(process.cwd(), 'uploads'), {
-        index: false,
-        fallthrough: false,
-    }));
     app.use(express.static((0, path_1.join)(process.cwd(), 'public'), {
         index: false,
     }));
     app.use((0, cookie_namespace_1.cookieNamespaceMiddleware)());
     app.use((0, session_binding_1.sessionBindingMiddleware)());
+    app.use('/uploads', (0, uploads_access_guard_1.uploadsAccessMiddleware)());
+    app.use('/uploads', express.static((0, path_1.join)(process.cwd(), 'uploads'), {
+        index: false,
+        fallthrough: false,
+        setHeaders: uploads_static_headers_1.uploadsStaticHeaders,
+    }));
     app.use((0, cookie_parser_1.default)(), expressSession({
         name: 'connect.sid',
         secret: process.env.JWT_SECRET,
@@ -90,9 +99,9 @@ async function bootstrap() {
         saveUninitialized: false,
         cookie: (0, cookie_config_1.authCookieOptions)({ maxAge: 3600000 }),
     }));
-    app.use(bodyParser.json({ limit: '50mb' }));
-    app.use(bodyParser.urlencoded({ limit: '50mb', extended: true }));
-    if (process.env.NODE_ENV !== 'production' || process.env.ENABLE_SWAGGER === 'true') {
+    app.use(bodyParser.json({ limit: '20mb' }));
+    app.use(bodyParser.urlencoded({ limit: '20mb', extended: true }));
+    if (process.env.ENABLE_SWAGGER === 'true') {
         const config = new swagger_1.DocumentBuilder()
             .setTitle('Asset Management API')
             .setDescription('API documentation for Asset Management Backend')

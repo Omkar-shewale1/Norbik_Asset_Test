@@ -1,0 +1,15 @@
+{
+  "headers": {
+    "x-nextjs-stale-time": "300",
+    "x-nextjs-prerender": "1",
+    "x-next-cache-tags": "_N_T_/layout,_N_T_/(modules)/layout,_N_T_/(modules)/notification-events/layout,_N_T_/(modules)/notification-events/page,_N_T_/notification-events"
+  },
+  "routeCache": {
+    "key": "/route-cache/APP_PAGE/4430cf833d7a6645e73c2cd7ef5db70e62fb95c54d7101893c4ece87309bd621/$/notification-events",
+    "owner": {
+      "kind": "APP_PAGE",
+      "sourceRoute": "/(modules)/notification-events/page"
+    },
+    "isFallback": false
+  }
+}

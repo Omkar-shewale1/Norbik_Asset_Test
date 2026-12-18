@@ -16,7 +16,7 @@ exports.AUTH_COOKIE_NAMES = [
     'profile_image',
     'otp_pending',
 ];
-exports.DEFAULT_REMEMBER_ME_MAX_AGE_MS = 30 * 24 * 60 * 60 * 1000;
+exports.DEFAULT_REMEMBER_ME_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
 const isProduction = () => process.env.NODE_ENV === 'production';
 const parseBool = (value, fallback) => {
     if (value === undefined || value === null || value.trim() === '')

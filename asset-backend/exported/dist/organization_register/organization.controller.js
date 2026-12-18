@@ -17,7 +17,10 @@ const common_1 = require("@nestjs/common");
 const organization_service_1 = require("./organization.service");
 const create_organization_dto_1 = require("./create-organization.dto");
 const resend_otp_dto_1 = require("./dto/resend-otp.dto");
+const internal_api_key_guard_1 = require("../auth/internal-api-key.guard");
 const public_decorator_1 = require("../auth/public.decorator");
+const throttler_1 = require("@nestjs/throttler");
+const safe_error_message_1 = require("../common/errors/safe-error-message");
 let OrganizationController = class OrganizationController {
     constructor(organizationService) {
         this.organizationService = organizationService;
@@ -62,7 +65,7 @@ let OrganizationController = class OrganizationController {
             return res.status(500).json({
                 success: false,
                 message: 'Failed to store asset limitations',
-                error: error.message,
+                error: (0, safe_error_message_1.safeErrorMessage)(error),
             });
         }
     }
@@ -77,7 +80,7 @@ let OrganizationController = class OrganizationController {
         }
         catch (error) {
             console.error('❌ Error fetching by billing org:', error);
-            throw new common_1.HttpException(error.message || 'Failed to fetch data', common_1.HttpStatus.INTERNAL_SERVER_ERROR);
+            throw new common_1.HttpException((0, safe_error_message_1.safeErrorMessage)(error, 'Failed to fetch data'), common_1.HttpStatus.INTERNAL_SERVER_ERROR);
         }
     }
     async updateAssetLimitations(body) {
@@ -120,7 +123,7 @@ let OrganizationController = class OrganizationController {
             console.error('❌ Error fetching feature restriction:', error);
             return res.status(common_1.HttpStatus.INTERNAL_SERVER_ERROR).json({
                 success: false,
-                message: error.message || 'Failed to fetch feature restriction',
+                message: (0, safe_error_message_1.safeErrorMessage)(error, 'Failed to fetch feature restriction'),
             });
         }
     }
@@ -142,6 +145,7 @@ let OrganizationController = class OrganizationController {
 exports.OrganizationController = OrganizationController;
 __decorate([
     (0, public_decorator_1.Public)(),
+    (0, throttler_1.Throttle)({ default: { limit: 10, ttl: 60000 } }),
     (0, common_1.Post)('create'),
     __param(0, (0, common_1.Body)()),
     __metadata("design:type", Function),
@@ -150,6 +154,7 @@ __decorate([
 ], OrganizationController.prototype, "createOrganization", null);
 __decorate([
     (0, public_decorator_1.Public)(),
+    (0, common_1.UseGuards)(internal_api_key_guard_1.InternalApiKeyGuard),
     (0, common_1.Post)('verify-user'),
     __param(0, (0, common_1.Body)('userId')),
     __metadata("design:type", Function),
@@ -158,6 +163,7 @@ __decorate([
 ], OrganizationController.prototype, "verifyUserWithoutOtp", null);
 __decorate([
     (0, public_decorator_1.Public)(),
+    (0, throttler_1.Throttle)({ default: { limit: 30, ttl: 60000 } }),
     (0, common_1.Post)('otp-status'),
     __param(0, (0, common_1.Body)('userId')),
     __metadata("design:type", Function),
@@ -166,6 +172,7 @@ __decorate([
 ], OrganizationController.prototype, "otpStatus", null);
 __decorate([
     (0, public_decorator_1.Public)(),
+    (0, throttler_1.Throttle)({ default: { limit: 5, ttl: 60000 } }),
     (0, common_1.Post)('resend-otp'),
     __param(0, (0, common_1.Body)()),
     __metadata("design:type", Function),
@@ -174,6 +181,7 @@ __decorate([
 ], OrganizationController.prototype, "resendOtp", null);
 __decorate([
     (0, public_decorator_1.Public)(),
+    (0, common_1.UseGuards)(internal_api_key_guard_1.InternalApiKeyGuard),
     (0, common_1.Post)('create-customer-organisation'),
     __param(0, (0, common_1.Body)()),
     __metadata("design:type", Function),
@@ -181,6 +189,8 @@ __decorate([
     __metadata("design:returntype", Promise)
 ], OrganizationController.prototype, "createCustomerOrganization", null);
 __decorate([
+    (0, public_decorator_1.Public)(),
+    (0, common_1.UseGuards)(internal_api_key_guard_1.InternalApiKeyGuard),
     (0, common_1.Post)('store-asset-limitations'),
     __param(0, (0, common_1.Body)()),
     __param(1, (0, common_1.Res)()),
@@ -189,6 +199,8 @@ __decorate([
     __metadata("design:returntype", Promise)
 ], OrganizationController.prototype, "storeAssetLimitations", null);
 __decorate([
+    (0, public_decorator_1.Public)(),
+    (0, common_1.UseGuards)(internal_api_key_guard_1.InternalApiKeyGuard),
     (0, common_1.Get)('get-by-billing-org/:billingOrgId'),
     __param(0, (0, common_1.Param)('billingOrgId')),
     __metadata("design:type", Function),
@@ -196,6 +208,8 @@ __decorate([
     __metadata("design:returntype", Promise)
 ], OrganizationController.prototype, "getByBillingOrg", null);
 __decorate([
+    (0, public_decorator_1.Public)(),
+    (0, common_1.UseGuards)(internal_api_key_guard_1.InternalApiKeyGuard),
     (0, common_1.Post)('update-asset-limitations'),
     __param(0, (0, common_1.Body)()),
     __metadata("design:type", Function),
@@ -203,6 +217,8 @@ __decorate([
     __metadata("design:returntype", Promise)
 ], OrganizationController.prototype, "updateAssetLimitations", null);
 __decorate([
+    (0, public_decorator_1.Public)(),
+    (0, common_1.UseGuards)(internal_api_key_guard_1.InternalApiKeyGuard),
     (0, common_1.Post)('check-asset-restriction-by-feature'),
     __param(0, (0, common_1.Body)()),
     __param(1, (0, common_1.Res)()),
@@ -211,6 +227,8 @@ __decorate([
     __metadata("design:returntype", Promise)
 ], OrganizationController.prototype, "checkAssetRestriction", null);
 __decorate([
+    (0, public_decorator_1.Public)(),
+    (0, common_1.UseGuards)(internal_api_key_guard_1.InternalApiKeyGuard),
     (0, common_1.Post)('update-usage-count'),
     __param(0, (0, common_1.Body)()),
     __metadata("design:type", Function),

@@ -3,5 +3,13 @@
     "x-nextjs-stale-time": "300",
     "x-nextjs-prerender": "1",
     "x-next-cache-tags": "_N_T_/layout,_N_T_/(modules)/layout,_N_T_/(modules)/discovery-wizard/layout,_N_T_/(modules)/discovery-wizard/page,_N_T_/discovery-wizard"
+  },
+  "routeCache": {
+    "key": "/route-cache/APP_PAGE/14891965214f223276b386f123a486a909259243f6b59da2f601a66aba164e86/$/discovery-wizard",
+    "owner": {
+      "kind": "APP_PAGE",
+      "sourceRoute": "/(modules)/discovery-wizard/page"
+    },
+    "isFallback": false
   }
 }

@@ -12,6 +12,7 @@ exports.buildPdf = buildPdf;
 exports.exportFileName = exportFileName;
 exports.renderExport = renderExport;
 const XlsxPopulate = require('xlsx-populate');
+const excel_export_formatting_1 = require("../../common/excel/excel-export-formatting");
 function formatIndian(value, decimals = 2) {
     const n = Number(value);
     if (value === null || value === undefined || value === '' || !Number.isFinite(n))
@@ -131,6 +132,7 @@ async function buildXlsx(doc, sheetName = 'Data') {
         if (i === 0)
             sheet.name(clean(sheetName));
         writeTable(sheet, section);
+        (0, excel_export_formatting_1.formatExcelTable)(sheet);
     });
     if (doc.cards?.length || doc.meta?.length) {
         const s = wb.addSheet('Summary');

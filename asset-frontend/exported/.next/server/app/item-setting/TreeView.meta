@@ -3,5 +3,13 @@
     "x-nextjs-stale-time": "300",
     "x-nextjs-prerender": "1",
     "x-next-cache-tags": "_N_T_/layout,_N_T_/(modules)/layout,_N_T_/(modules)/item-setting/layout,_N_T_/(modules)/item-setting/TreeView/layout,_N_T_/(modules)/item-setting/TreeView/page,_N_T_/item-setting/TreeView"
+  },
+  "routeCache": {
+    "key": "/route-cache/APP_PAGE/3135266f2bec3ab39207e28f0c47cb7a7ef0cd39f95e08674b0d1e7af40f325c/$/item-setting/TreeView",
+    "owner": {
+      "kind": "APP_PAGE",
+      "sourceRoute": "/(modules)/item-setting/TreeView/page"
+    },
+    "isFallback": false
   }
 }

@@ -44,6 +44,9 @@ let DashboardController = class DashboardController {
         const globalBranchIds = JSON.parse(req.cookies?.branch_access || '[]')
             .map(Number)
             .filter((id) => !Number.isNaN(id));
+        if (globalBranchIds.length) {
+            parsedBranchIds = parsedBranchIds.filter((id) => globalBranchIds.includes(id));
+        }
         return this.dashboardService.getDashboardCountsFromView(organizationId, parsedBranchIds, globalBranchIds, userId);
     }
     async getDashboard(req, branchIds) {
@@ -68,6 +71,9 @@ let DashboardController = class DashboardController {
         const globalBranchIds = JSON.parse(req.cookies?.branch_access || '[]')
             .map(Number)
             .filter((id) => !Number.isNaN(id));
+        if (globalBranchIds.length) {
+            parsedBranchIds = parsedBranchIds.filter((id) => globalBranchIds.includes(id));
+        }
         return this.dashboardService.getDashboardFromView(organizationId, parsedBranchIds, globalBranchIds, userId);
     }
     async refreshDashboard(req) {

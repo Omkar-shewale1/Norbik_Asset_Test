@@ -25,8 +25,6 @@ const organizational_profile_module_1 = require("./organizational-profile/organi
 const schedule_1 = require("@nestjs/schedule");
 const cookie_parser_1 = __importDefault(require("cookie-parser"));
 const asset_id_settings_entity_1 = require("./organizational-profile/entity/asset-id-settings.entity");
-const serve_static_1 = require("@nestjs/serve-static");
-const path_1 = require("path");
 const app_service_1 = require("./app.service");
 const asset_depreciation_module_1 = require("./asset-depreciation/asset-depreciation.module");
 const asset_events_module_1 = require("./asset-events/asset-events.module");
@@ -98,11 +96,6 @@ exports.AppModule = AppModule = __decorate([
                     auth_module_1.AuthModule,
                     sms_module_1.SmsModule,
                     redis_module_1.RedisModule,
-                    serve_static_1.ServeStaticModule.forRoot({
-                        rootPath: (0, path_1.join)(process.cwd(), 'uploads'),
-                        serveRoot: '/uploads',
-                        serveStaticOptions: { index: false },
-                    }),
                 ],
                 useFactory: (configService) => ({
                     type: 'postgres',
@@ -113,7 +106,7 @@ exports.AppModule = AppModule = __decorate([
                     database: configService.get('DB_DATABASE'),
                     autoLoadEntities: true,
                     synchronize: false,
-                    logging: true,
+                    logging: process.env.NODE_ENV !== 'production',
                 }),
                 inject: [config_1.ConfigService],
             }),

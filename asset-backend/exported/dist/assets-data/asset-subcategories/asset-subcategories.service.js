@@ -49,8 +49,11 @@ exports.AssetSubcategoriesService = void 0;
 const common_1 = require("@nestjs/common");
 const typeorm_1 = require("@nestjs/typeorm");
 const XlsxPopulate = __importStar(require("xlsx-populate"));
+const excel_export_formatting_1 = require("../../common/excel/excel-export-formatting");
 const typeorm_2 = require("typeorm");
 const asset_item_entity_1 = require("../asset-items/entities/asset-item.entity");
+const asset_datum_entity_1 = require("../asset-data/entities/asset-datum.entity");
+const asset_stock_serials_entity_1 = require("../stocks/entities/asset_stock_serials.entity");
 const database_service_1 = require("../../dynamic-schema/database.service");
 const organizational_user_entity_1 = require("../../organizational-profile/entity/organizational-user.entity");
 const asset_categories_service_1 = require("../asset-categories/asset-categories.service");
@@ -60,9 +63,11 @@ const saveBase64Image_1 = require("../../utils/saveBase64Image");
 const maincategory_helper_functions_1 = require("../../utils/maincategory-helper-functions");
 const dropdown_cache_service_1 = require("../../common/redis/dropdown-cache.service");
 const dropdown_entities_1 = require("../../common/redis/dropdown-entities");
+const safe_error_message_1 = require("../../common/errors/safe-error-message");
 let AssetSubcategoriesService = class AssetSubcategoriesService {
-    constructor(assetSubCategoryRepository, categoryRepository, AssetItemRepositery, dataSource, databaseService, assetCategoriesService, dropdownCache) {
+    constructor(assetSubCategoryRepository, assetDataRepository, categoryRepository, AssetItemRepositery, dataSource, databaseService, assetCategoriesService, dropdownCache) {
         this.assetSubCategoryRepository = assetSubCategoryRepository;
+        this.assetDataRepository = assetDataRepository;
         this.categoryRepository = categoryRepository;
         this.AssetItemRepositery = AssetItemRepositery;
         this.dataSource = dataSource;
@@ -70,7 +75,7 @@ let AssetSubcategoriesService = class AssetSubcategoriesService {
         this.assetCategoriesService = assetCategoriesService;
         this.dropdownCache = dropdownCache;
     }
-    async createNewAssetSubCategory(dto) {
+    async createNewAssetSubCategory(dto, verifiedOrgId) {
         const allSubCategories = await this.assetSubCategoryRepository.find({
             where: { main_category_id: dto.main_category_id },
         });
@@ -105,7 +110,7 @@ let AssetSubcategoriesService = class AssetSubcategoriesService {
         }
         let subIconPath = dto.sub_category_icon;
         if (dto.sub_category_icon) {
-            subIconPath = await (0, saveBase64Image_1.saveBase64ImageSubcategory)(dto.sub_category_icon, dto.sub_category_name);
+            subIconPath = await (0, saveBase64Image_1.saveBase64ImageSubcategory)(dto.sub_category_icon, dto.sub_category_name, { orgId: verifiedOrgId });
         }
         const newItem = this.assetSubCategoryRepository.create({
             sub_category_name: dto.sub_category_name,
@@ -367,9 +372,28 @@ let AssetSubcategoriesService = class AssetSubcategoriesService {
             details: results,
         };
     }
+    async getSubCategoryIdsWithAssetsUnscoped(subCategoryIds) {
+        const ids = (subCategoryIds || [])
+            .map((id) => Number(id))
+            .filter((id) => Number.isFinite(id));
+        if (ids.length === 0)
+            return new Set();
+        const rows = await this.assetSubCategoryRepository.manager
+            .createQueryBuilder()
+            .select('asset.asset_sub_category_id', 'id')
+            .from(asset_stock_serials_entity_1.AssetStockSerials, 'serial')
+            .innerJoin('serial.asset_data', 'asset')
+            .where('asset.asset_sub_category_id IN (:...ids)', { ids })
+            .andWhere('serial.is_deleted = 0')
+            .andWhere('asset.asset_is_deleted = 0')
+            .groupBy('asset.asset_sub_category_id')
+            .getRawMany();
+        return new Set(rows.map((r) => Number(r.id)));
+    }
     async deactivateSubCategories(sub_category_ids) {
         const results = [];
         const subcategoriesToDeactivate = [];
+        const inUse = await this.getSubCategoryIdsWithAssetsUnscoped(sub_category_ids);
         for (const id of sub_category_ids) {
             const subcategory = await this.assetSubCategoryRepository.findOneBy({
                 sub_category_id: id,
@@ -392,6 +416,15 @@ let AssetSubcategoriesService = class AssetSubcategoriesService {
                     id,
                     status: 'failed',
                     message: 'Subcategory has active items. Cannot deactivate.',
+                    name: subcategory.sub_category_name,
+                });
+                continue;
+            }
+            if (inUse.has(Number(id))) {
+                results.push({
+                    id,
+                    status: 'failed',
+                    message: 'Subcategory is in use and cannot be marked inactive (it may be used in other branches).',
                     name: subcategory.sub_category_name,
                 });
                 continue;
@@ -452,7 +485,20 @@ let AssetSubcategoriesService = class AssetSubcategoriesService {
             child.main_category_id = main_category_id;
             await this.AssetItemRepositery.save(child);
         }
+        const childItemIds = childItems.map((child) => child.asset_item_id);
+        if (childItemIds.length > 0) {
+            await this.assetDataRepository
+                .createQueryBuilder()
+                .update(asset_datum_entity_1.AssetDatum)
+                .set({
+                asset_main_category_id: main_category_id,
+                asset_sub_category_id: sub_category_id,
+            })
+                .where('asset_item_id IN (:...childItemIds)', { childItemIds })
+                .execute();
+        }
         await this.dropdownCache.invalidateMany([
+            dropdown_entities_1.DROPDOWN.CATEGORY,
             dropdown_entities_1.DROPDOWN.SUBCATEGORY,
             dropdown_entities_1.DROPDOWN.ITEM,
         ]);
@@ -527,6 +573,7 @@ let AssetSubcategoriesService = class AssetSubcategoriesService {
             }
             const [results, total] = await queryBuilder
                 .orderBy(sortField, sortDirection)
+                .addOrderBy('asset_sub_category.sub_category_id', sortDirection)
                 .skip((page - 1) * limit)
                 .take(limit)
                 .getManyAndCount();
@@ -539,7 +586,7 @@ let AssetSubcategoriesService = class AssetSubcategoriesService {
         }
         catch (error) {
             console.error('Error fetching subcategories:', error);
-            throw new common_1.BadRequestException(`Error fetching asset subcategories: ${error.message}`);
+            throw new common_1.BadRequestException(`Error fetching asset subcategories: ${(0, safe_error_message_1.safeErrorMessage)(error)}`);
         }
     }
     async getSubCategoriesByCategory(mainCategoryId) {
@@ -634,6 +681,7 @@ let AssetSubcategoriesService = class AssetSubcategoriesService {
             sheet.cell(row, 3).value(item.main_category?.main_category_name || '');
             sheet.cell(row, 4).value(item.sub_category_description || '');
         });
+        (0, excel_export_formatting_1.formatExcelTable)(sheet);
         return await workbook.outputAsync();
     }
     async fetchSingleAssetSubCategoryData(deleteAssetSubCategoryDto) {
@@ -676,11 +724,11 @@ let AssetSubcategoriesService = class AssetSubcategoriesService {
             return {
                 status: 500,
                 message: 'An error occurred while fetching the Sub Category',
-                error: error.message,
+                error: (0, safe_error_message_1.safeErrorMessage)(error),
             };
         }
     }
-    async updateSubCategoryData(updateAssetSubCategorydto) {
+    async updateSubCategoryData(updateAssetSubCategorydto, verifiedOrgId) {
         const { sub_category_id } = updateAssetSubCategorydto;
         if (!sub_category_id) {
             throw new Error('Sub Category ID Not Present');
@@ -719,12 +767,17 @@ let AssetSubcategoriesService = class AssetSubcategoriesService {
             const isBase64 = typeof updateAssetSubCategorydto.sub_category_icon === 'string' &&
                 updateAssetSubCategorydto.sub_category_icon.startsWith('data:image');
             if (isBase64) {
-                if (existingSubCategory.sub_category_icon) {
-                    await (0, maincategory_helper_functions_1.deleteFileIfExists)(existingSubCategory.sub_category_icon);
-                }
                 const newIconPath = await (0, saveBase64Image_1.saveBase64ImageSubcategory)(updateAssetSubCategorydto.sub_category_icon, updateAssetSubCategorydto.sub_category_name ||
-                    existingSubCategory.sub_category_name);
+                    existingSubCategory.sub_category_name, { orgId: verifiedOrgId });
+                if (existingSubCategory.sub_category_icon) {
+                    await (0, maincategory_helper_functions_1.deleteFileIfExists)(existingSubCategory.sub_category_icon, {
+                        orgId: verifiedOrgId,
+                    });
+                }
                 updateAssetSubCategorydto.sub_category_icon = newIconPath;
+            }
+            else if (!(0, maincategory_helper_functions_1.isSafeIconValue)(updateAssetSubCategorydto.sub_category_icon)) {
+                delete updateAssetSubCategorydto.sub_category_icon;
             }
         }
         Object.assign(existingSubCategory, updateAssetSubCategorydto);
@@ -735,7 +788,7 @@ let AssetSubcategoriesService = class AssetSubcategoriesService {
         ]);
         return updatedSubCategory;
     }
-    async bulkDeleteSubCategories(subCategoryIds) {
+    async bulkDeleteSubCategories(subCategoryIds, verifiedOrgId) {
         if (!Array.isArray(subCategoryIds) || subCategoryIds.length === 0) {
             return {
                 success: false,
@@ -745,6 +798,7 @@ let AssetSubcategoriesService = class AssetSubcategoriesService {
         }
         const results = [];
         const subCategoriesToDelete = [];
+        const inUse = await this.getSubCategoryIdsWithAssetsUnscoped(subCategoryIds);
         for (const id of subCategoryIds) {
             const subCategory = await this.assetSubCategoryRepository.findOne({
                 where: { sub_category_id: id },
@@ -755,6 +809,15 @@ let AssetSubcategoriesService = class AssetSubcategoriesService {
                     status: 'failed',
                     message: 'Subcategory not found.',
                     name: `ID ${id}`,
+                });
+                continue;
+            }
+            if (inUse.has(Number(id))) {
+                results.push({
+                    id,
+                    status: 'failed',
+                    message: 'Subcategory is in use and cannot be deleted (it may be used in other branches).',
+                    name: subCategory.sub_category_name,
                 });
                 continue;
             }
@@ -769,7 +832,9 @@ let AssetSubcategoriesService = class AssetSubcategoriesService {
             for (const cat of subCategoriesToDelete) {
                 console.log('Preparing to delete icon for category:', cat.sub_category_icon);
                 if (cat.sub_category_icon) {
-                    await (0, maincategory_helper_functions_1.deleteFileIfExists)(cat.sub_category_icon);
+                    await (0, maincategory_helper_functions_1.deleteFileIfExists)(cat.sub_category_icon, {
+                        orgId: verifiedOrgId,
+                    });
                 }
             }
         }
@@ -842,9 +907,11 @@ exports.AssetSubcategoriesService = AssetSubcategoriesService;
 exports.AssetSubcategoriesService = AssetSubcategoriesService = __decorate([
     (0, common_1.Injectable)(),
     __param(0, (0, typeorm_1.InjectRepository)(asset_subcategory_entity_1.AssetSubcategory)),
-    __param(1, (0, typeorm_1.InjectRepository)(asset_category_entity_1.AssetCategory)),
-    __param(2, (0, typeorm_1.InjectRepository)(asset_item_entity_1.AssetItem)),
+    __param(1, (0, typeorm_1.InjectRepository)(asset_datum_entity_1.AssetDatum)),
+    __param(2, (0, typeorm_1.InjectRepository)(asset_category_entity_1.AssetCategory)),
+    __param(3, (0, typeorm_1.InjectRepository)(asset_item_entity_1.AssetItem)),
     __metadata("design:paramtypes", [typeorm_2.Repository,
+        typeorm_2.Repository,
         typeorm_2.Repository,
         typeorm_2.Repository,
         typeorm_2.DataSource,

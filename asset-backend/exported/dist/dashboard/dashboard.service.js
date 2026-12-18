@@ -28,6 +28,7 @@ const organizational_user_entity_1 = require("../organizational-profile/entity/o
 const policy_attribute_entity_1 = require("../organizational-profile/entity/policy-builder/policy-attribute.entity");
 const special_permission_master_1 = require("../organizational-profile/entity/policy-builder/special-permission-master");
 const typeorm_2 = require("typeorm");
+const safe_error_message_1 = require("../common/errors/safe-error-message");
 let DashboardService = class DashboardService {
     constructor(assetMappingRepository, departmentRepository, assetmaintenanceRepository, AssetDatumRepository, AssetStockSerialsRepository, dataSource, redisService, stockSummaryRefreshService) {
         this.assetMappingRepository = assetMappingRepository;
@@ -369,7 +370,7 @@ let DashboardService = class DashboardService {
         }
         catch (error) {
             throw new common_1.HttpException(error instanceof Error
-                ? error.message
+                ? (0, safe_error_message_1.safeErrorMessage)(error)
                 : error || 'Failed to fetch dashboard counts', common_1.HttpStatus.INTERNAL_SERVER_ERROR);
         }
         finally {
@@ -420,6 +421,9 @@ let DashboardService = class DashboardService {
             let finalBranchIds = [];
             if (cleanBranchIds.length > 0 && cleanGlobalBranchIds.length > 0) {
                 finalBranchIds = cleanBranchIds.filter((id) => cleanGlobalBranchIds.includes(id));
+                if (!finalBranchIds.length) {
+                    finalBranchIds = cleanGlobalBranchIds;
+                }
             }
             else if (cleanBranchIds.length > 0) {
                 finalBranchIds = cleanBranchIds;
@@ -614,7 +618,7 @@ let DashboardService = class DashboardService {
         catch (error) {
             console.error(error);
             throw new common_1.HttpException(error instanceof Error
-                ? error.message
+                ? (0, safe_error_message_1.safeErrorMessage)(error)
                 : error || 'Failed to fetch dashboard', common_1.HttpStatus.INTERNAL_SERVER_ERROR);
         }
         finally {
@@ -716,6 +720,9 @@ let DashboardService = class DashboardService {
             let finalBranchIds = [];
             if (cleanBranchIds.length > 0 && cleanGlobalBranchIds.length > 0) {
                 finalBranchIds = cleanBranchIds.filter((id) => cleanGlobalBranchIds.includes(id));
+                if (!finalBranchIds.length) {
+                    finalBranchIds = cleanGlobalBranchIds;
+                }
             }
             else if (cleanBranchIds.length > 0) {
                 finalBranchIds = cleanBranchIds;
@@ -783,8 +790,11 @@ GROUP BY
 asub.sub_category_name
 
 ORDER BY
+    ac.main_category_name,
     ai.main_category_id,
+    asub.sub_category_name,
     ai.sub_category_id,
+    ai.asset_item_name,
     ai.asset_item_id;
     `;
             const queryParams = finalBranchIds.length > 0 ? [finalBranchIds] : [];
@@ -877,7 +887,7 @@ ORDER BY
         catch (error) {
             console.error('Error fetching asset billing inventory summary:', error);
             throw new common_1.HttpException(error instanceof Error
-                ? error.message
+                ? (0, safe_error_message_1.safeErrorMessage)(error)
                 : 'Failed to fetch asset billing inventory summary', common_1.HttpStatus.INTERNAL_SERVER_ERROR);
         }
         finally {

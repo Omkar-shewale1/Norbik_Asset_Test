@@ -46,6 +46,7 @@ var __param = (this && this.__param) || function (paramIndex, decorator) {
 };
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.AssetsStatusService = void 0;
+const asset_stock_serials_entity_1 = require("../stocks/entities/asset_stock_serials.entity");
 const common_1 = require("@nestjs/common");
 const typeorm_1 = require("@nestjs/typeorm");
 const keyset_pagination_1 = require("../../common/pagination/keyset-pagination");
@@ -55,7 +56,9 @@ const redis_service_1 = require("../../common/redis/redis.service");
 const organizational_user_entity_1 = require("../../organizational-profile/entity/organizational-user.entity");
 const typeorm_2 = require("typeorm");
 const XlsxPopulate = __importStar(require("xlsx-populate"));
+const excel_export_formatting_1 = require("../../common/excel/excel-export-formatting");
 const assets_status_entity_1 = require("./entities/assets-status.entity");
+const safe_error_message_1 = require("../../common/errors/safe-error-message");
 let AssetsStatusService = class AssetsStatusService {
     constructor(assetsStatusRepository, dataSource, redisService, dropdownCache) {
         this.assetsStatusRepository = assetsStatusRepository;
@@ -367,7 +370,7 @@ let AssetsStatusService = class AssetsStatusService {
                 is_default: 'asset_status.is_default',
                 created_at: 'asset_status.created_at',
                 created_user: `CONCAT(u.first_name, ' ', u.last_name)`,
-                usagecount: 'usagecount',
+                usagecount: 'COUNT(serial.asset_stocks_unique_id)',
             };
             const idColumn = 'status_type_id';
             const idDbColumn = 'asset_status.status_type_id';
@@ -392,6 +395,7 @@ let AssetsStatusService = class AssetsStatusService {
                 plan = (0, keyset_pagination_1.buildKeyset)({
                     qb, columnMap: sortableMap, sort: sortArray, defaultSort,
                     idColumn, idDbColumn, cursor: cursorToken, direction,
+                    predicate: 'having',
                 });
             }
             const rawRows = usingOffset
@@ -400,6 +404,7 @@ let AssetsStatusService = class AssetsStatusService {
             const mergedRows = rawRows.map((r) => ({
                 ...r,
                 usagecount: Number(r.usagecount || 0),
+                canDelete: Number(r.usagecount || 0) === 0,
             }));
             console.timeEnd('CURSOR_PAGINATION');
             const totalPages = total > 0 ? Math.max(1, Math.ceil(total / limit)) : 1;
@@ -512,7 +517,7 @@ let AssetsStatusService = class AssetsStatusService {
             return {
                 status: 500,
                 message: 'An error occurred while fetching the status',
-                error: error.message,
+                error: (0, safe_error_message_1.safeErrorMessage)(error),
             };
         }
     }
@@ -591,12 +596,35 @@ let AssetsStatusService = class AssetsStatusService {
         const rows = await qb.getMany();
         return rows.map((r) => r.status_type_id);
     }
+    async getStatusIdsInUseUnscoped(statusIds) {
+        const ids = (statusIds || []).map((id) => Number(id)).filter((id) => Number.isFinite(id));
+        if (ids.length === 0)
+            return new Set();
+        const rows = await this.assetsStatusRepository.manager
+            .createQueryBuilder()
+            .select('serial.current_status_id', 'id')
+            .from(asset_stock_serials_entity_1.AssetStockSerials, 'serial')
+            .where('serial.current_status_id IN (:...ids)', { ids })
+            .andWhere('serial.is_deleted = 0')
+            .groupBy('serial.current_status_id')
+            .getRawMany();
+        return new Set(rows.map((r) => Number(r.id)));
+    }
     async deleteStatusData(deleteAssetStatusDto) {
         const ids = await this.resolveBulkSelectionIds(deleteAssetStatusDto);
         if (Array.isArray(ids) && ids.length > 0) {
-            const statuses = await this.assetsStatusRepository.find({
+            const foundStatuses = await this.assetsStatusRepository.find({
                 where: { status_type_id: (0, typeorm_2.In)(ids) },
             });
+            const inUseIds = await this.getStatusIdsInUseUnscoped(ids);
+            const statuses = foundStatuses.filter((s) => !inUseIds.has(Number(s.status_type_id)));
+            const skippedInUse = foundStatuses.length - statuses.length;
+            if (!statuses.length && skippedInUse > 0) {
+                throw new common_1.HttpException({
+                    status: common_1.HttpStatus.BAD_REQUEST,
+                    message: 'Status is in use and cannot be deleted (it may be used in other branches).',
+                }, common_1.HttpStatus.BAD_REQUEST);
+            }
             if (!statuses.length) {
                 throw new common_1.HttpException({ status: common_1.HttpStatus.NOT_FOUND, message: 'No valid statuses found for provided ids' }, common_1.HttpStatus.NOT_FOUND);
             }
@@ -614,7 +642,7 @@ let AssetsStatusService = class AssetsStatusService {
             }
             await this.assetsStatusRepository.save(statuses);
             await this.dropdownCache.invalidate(dropdown_entities_1.DROPDOWN.STATUS);
-            return `${statuses.length} statuses deleted successfully`;
+            return `${statuses.length} statuses deleted successfully${skippedInUse > 0 ? `. ${skippedInUse} skipped: in use and cannot be deleted.` : ''}`;
         }
         const status_type_id = deleteAssetStatusDto?.status_type_id;
         if (status_type_id !== undefined && status_type_id !== null) {
@@ -623,6 +651,13 @@ let AssetsStatusService = class AssetsStatusService {
             });
             if (!existingStatus) {
                 throw new common_1.HttpException({ status: common_1.HttpStatus.NOT_FOUND, message: 'Status not found' }, common_1.HttpStatus.NOT_FOUND);
+            }
+            const singleInUse = await this.getStatusIdsInUseUnscoped([Number(status_type_id)]);
+            if (singleInUse.has(Number(status_type_id))) {
+                throw new common_1.HttpException({
+                    status: common_1.HttpStatus.BAD_REQUEST,
+                    message: 'Status is in use and cannot be deleted (it may be used in other branches).',
+                }, common_1.HttpStatus.BAD_REQUEST);
             }
             const statusName = existingStatus.status_type_name;
             existingStatus.is_active = 0;
@@ -768,10 +803,23 @@ let AssetsStatusService = class AssetsStatusService {
                     }
                 }
             }
-            if (sortArray.length > 0) {
-                sortArray.forEach((s) => {
-                    qb.addOrderBy(`asset_status.${s.column}`, s.order?.toUpperCase() === 'DESC' ? 'DESC' : 'ASC');
+            const exportSortMap = {
+                status_type_id: 'asset_status.status_type_id',
+                status_type_name: 'asset_status.status_type_name',
+                status_color_code: 'asset_status.status_color_code',
+                asset_status_description: 'asset_status.asset_status_description',
+                is_active: 'asset_status.is_active',
+                is_default: 'asset_status.is_default',
+                created_at: 'asset_status.created_at',
+                created_user: 'created_user',
+                usagecount: 'usagecount',
+            };
+            const exportSorts = sortArray.filter((s) => s?.column && exportSortMap[s.column]);
+            if (exportSorts.length > 0) {
+                exportSorts.forEach((s) => {
+                    qb.addOrderBy(exportSortMap[s.column], (0, keyset_pagination_1.statusSortOrder)(exportSortMap[s.column], s.order?.toUpperCase() === 'DESC' ? 'DESC' : 'ASC'), s.order?.toUpperCase() === 'DESC' ? 'NULLS LAST' : 'NULLS FIRST');
                 });
+                qb.addOrderBy('asset_status.status_type_id', exportSorts[0].order?.toUpperCase() === 'DESC' ? 'DESC' : 'ASC');
             }
             else {
                 qb.addOrderBy('asset_status.status_type_id', 'DESC');
@@ -784,7 +832,9 @@ let AssetsStatusService = class AssetsStatusService {
                 'Sr. No.',
                 'Status Name',
                 'Description',
+                'Color',
                 'Usage Count',
+                'Type',
                 'Status',
             ];
             headers.forEach((header, index) => {
@@ -793,14 +843,17 @@ let AssetsStatusService = class AssetsStatusService {
             rawData.forEach((item, index) => {
                 const row = index + 2;
                 sheet.cell(row, 1).value(index + 1);
-                sheet.cell(row, 2).value(item.status_type_name ?? '--');
-                sheet.cell(row, 3).value(item.asset_status_description ?? '--');
-                sheet.cell(row, 4).value(Number(item.usagecount || 0));
-                sheet.cell(row, 5).value(Number(item.is_active) === 1 ? 'Active' : 'Inactive');
+                sheet.cell(row, 2).value(item.status_type_name ?? '-');
+                sheet.cell(row, 3).value(item.asset_status_description ?? '-');
+                sheet.cell(row, 4).value(item.status_color_code ?? '-');
+                sheet.cell(row, 5).value(Number(item.usagecount || 0));
+                sheet.cell(row, 6).value(item.is_default ? 'Default' : 'Custom');
+                sheet.cell(row, 7).value(Number(item.is_active) === 1 ? 'Active' : 'Inactive');
             });
             headers.forEach((header, i) => {
                 sheet.column(i + 1).width(Math.max(header.length + 10, 15));
             });
+            (0, excel_export_formatting_1.formatExcelTable)(sheet);
             return await workbook.outputAsync();
         }
         catch (error) {

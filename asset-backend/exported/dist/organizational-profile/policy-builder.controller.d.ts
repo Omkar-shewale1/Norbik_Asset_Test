@@ -1,3 +1,4 @@
+import { Request } from 'express';
 import { Repository } from 'typeorm';
 import { GetRolesByPermissionDto } from './dto/casbin/get-roles-by-permission.dto';
 import { UpsertMultiplePoliciesNestedDto } from './dto/casbin/update-role-policy.dto';
@@ -7,7 +8,8 @@ export declare class PolicyBuilderController {
     private readonly service;
     private readonly casbinRuleRepo;
     constructor(service: PolicyBuilderService, casbinRuleRepo: Repository<CasbinRule>);
-    getPoliciesByRole(role: string): Promise<unknown>;
+    getPoliciesByRole(role: string, req: Request): Promise<unknown>;
+    assertCanReadRolePolicy(req: Request, role: string): Promise<void>;
     upsertMultiple(dto: UpsertMultiplePoliciesNestedDto): Promise<any[]>;
     getRolesByPermission(query: GetRolesByPermissionDto): Promise<{
         success: boolean;
@@ -17,7 +19,7 @@ export declare class PolicyBuilderController {
     } | {
         success: boolean;
         message: string;
-        error: any;
+        error: string;
         role_ids?: undefined;
     }>;
 }

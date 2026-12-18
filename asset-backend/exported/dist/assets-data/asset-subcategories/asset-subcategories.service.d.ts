@@ -3,6 +3,7 @@ import { CreateAssetSubcategoryDto } from './dto/create-asset-subcategory.dto';
 import { UpdateAssetSubcategoryDto } from './dto/update-asset-subcategory.dto';
 import { DataSource, Repository } from 'typeorm';
 import { AssetItem } from '../asset-items/entities/asset-item.entity';
+import { AssetDatum } from '../asset-data/entities/asset-datum.entity';
 import { DatabaseService } from 'src/dynamic-schema/database.service';
 import { User } from 'src/organizational-profile/entity/organizational-user.entity';
 import { DeleteAssetSubCategoryDto } from './dto/delete-asset-subcategory.dto';
@@ -12,14 +13,15 @@ import { AssetSubcategory } from './entities/asset-subcategory.entity';
 import { DropdownCacheService } from 'src/common/redis/dropdown-cache.service';
 export declare class AssetSubcategoriesService {
     private assetSubCategoryRepository;
+    private readonly assetDataRepository;
     private categoryRepository;
     private AssetItemRepositery;
     private readonly dataSource;
     private readonly databaseService;
     private readonly assetCategoriesService;
     private readonly dropdownCache;
-    constructor(assetSubCategoryRepository: Repository<AssetSubcategory>, categoryRepository: Repository<AssetCategory>, AssetItemRepositery: Repository<AssetItem>, dataSource: DataSource, databaseService: DatabaseService, assetCategoriesService: AssetCategoriesService, dropdownCache: DropdownCacheService);
-    createNewAssetSubCategory(dto: CreateAssetSubcategoryDto): Promise<{
+    constructor(assetSubCategoryRepository: Repository<AssetSubcategory>, assetDataRepository: Repository<AssetDatum>, categoryRepository: Repository<AssetCategory>, AssetItemRepositery: Repository<AssetItem>, dataSource: DataSource, databaseService: DatabaseService, assetCategoriesService: AssetCategoriesService, dropdownCache: DropdownCacheService);
+    createNewAssetSubCategory(dto: CreateAssetSubcategoryDto, verifiedOrgId?: number): Promise<{
         status: HttpStatus;
         message: string;
         data: {
@@ -47,6 +49,7 @@ export declare class AssetSubcategoriesService {
             name?: string;
         }[];
     }>;
+    private getSubCategoryIdsWithAssetsUnscoped;
     deactivateSubCategories(sub_category_ids: number[]): Promise<{
         success: boolean;
         message: string;
@@ -91,11 +94,11 @@ export declare class AssetSubcategoriesService {
     } | {
         status: number;
         message: string;
-        error: any;
+        error: string;
         data?: undefined;
     }>;
-    updateSubCategoryData(updateAssetSubCategorydto: UpdateAssetSubcategoryDto): Promise<AssetSubcategory>;
-    bulkDeleteSubCategories(subCategoryIds: number[]): Promise<any>;
+    updateSubCategoryData(updateAssetSubCategorydto: UpdateAssetSubcategoryDto, verifiedOrgId?: number): Promise<AssetSubcategory>;
+    bulkDeleteSubCategories(subCategoryIds: number[], verifiedOrgId?: number): Promise<any>;
     getSubCategoryDropdown(): Promise<{
         label: string;
         value: number;

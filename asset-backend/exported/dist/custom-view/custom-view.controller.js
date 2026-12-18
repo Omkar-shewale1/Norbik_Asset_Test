@@ -19,6 +19,7 @@ const jwt_auth_guard_1 = require("../auth/jwt-auth.guard");
 const custom_view_service_1 = require("./custom-view.service");
 const create_custom_view_dto_1 = require("./dto/create-custom-view.dto");
 const crypto_utils_1 = require("../common/encryption_decryption/crypto-utils");
+const special_permission_1 = require("../common/session/special-permission");
 let CustomViewController = class CustomViewController {
     constructor(customViewService) {
         this.customViewService = customViewService;
@@ -60,8 +61,12 @@ let CustomViewController = class CustomViewController {
             });
         }
     }
-    async deleteCustomView(id) {
-        return await this.customViewService.deleteCustomView(id);
+    async deleteCustomView(id, req) {
+        const ctx = (0, special_permission_1.requireAuthContext)(req);
+        return await this.customViewService.deleteCustomView(id, {
+            tenantUserId: ctx.tenantUserId,
+            organizationId: ctx.organizationId,
+        });
     }
     async listCustomViews(req, res) {
         try {
@@ -105,9 +110,7 @@ let CustomViewController = class CustomViewController {
                     message: 'User not authenticated',
                 });
             }
-            console.log("🔐 system_user_id from cookie:", encUserId);
             const decrypted_user_id = (0, crypto_utils_1.decrypt)(encUserId.toString());
-            console.log("🔓 decrypted_user_id:", decrypted_user_id);
             const userId = await this.customViewService.getUserByPublicID(Number(decrypted_user_id));
             const result = await this.customViewService.getCustomViewsByUser(userId, organizationID);
             return res.status(200).json({
@@ -139,8 +142,9 @@ __decorate([
 __decorate([
     (0, common_1.Delete)('delete-custom-view'),
     __param(0, (0, common_1.Body)('custom_view_id')),
+    __param(1, (0, common_1.Req)()),
     __metadata("design:type", Function),
-    __metadata("design:paramtypes", [Number]),
+    __metadata("design:paramtypes", [Number, Object]),
     __metadata("design:returntype", Promise)
 ], CustomViewController.prototype, "deleteCustomView", null);
 __decorate([

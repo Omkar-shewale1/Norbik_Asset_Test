@@ -149,7 +149,7 @@ let BudgetPlanService = class BudgetPlanService {
         if (owner.length)
             rows = rows.filter((r) => owner.includes(r.owner_user_id));
         const { data, meta } = (0, budget_list_util_1.paginate)(rows, input, { column: 'fy_start_date', order: 'DESC' }, [
-            'fy_start_date', 'fy_label', 'status_code', 'current_version', 'owner_name', 'total_amount',
+            'fy_start_date', 'fy_label', 'status_code', 'status_name', 'current_version', 'version_label', 'owner_name', 'total_amount', 'capex_amount', 'opex_amount',
             'consumed_amount', 'variance_amount', 'utilisation_pct', 'line_count', 'updated_at',
         ]);
         return { success: true, message: data.length ? 'Budget plans fetched' : 'No budget plans found', data, meta };

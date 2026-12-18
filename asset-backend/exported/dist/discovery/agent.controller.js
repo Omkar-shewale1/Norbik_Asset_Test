@@ -28,6 +28,7 @@ const software_inventory_service_1 = require("./import/software-inventory.servic
 const auto_collect_service_1 = require("./endpoint/auto-collect.service");
 const software_util_1 = require("./software/software.util");
 const enrolment_token_service_1 = require("./enrolment/enrolment-token.service");
+const safe_error_message_1 = require("../common/errors/safe-error-message");
 let AgentController = AgentController_1 = class AgentController {
     constructor(deviceRepository, agentRepository, jobs, credentials, push, compliance, packages, softwareInventory, autoCollect, enrolment) {
         this.deviceRepository = deviceRepository;
@@ -105,7 +106,7 @@ let AgentController = AgentController_1 = class AgentController {
             return {
                 status: false,
                 message: 'Failed to record agent report',
-                error: error?.message ?? String(error),
+                error: (0, safe_error_message_1.safeErrorMessage)(error),
             };
         }
     }

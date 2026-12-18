@@ -21,9 +21,10 @@ const policy_service_1 = require("./policy.service");
 const create_policy_dto_1 = require("./dto/create-policy.dto");
 const create_policy_version_dto_1 = require("./dto/create-policy-version.dto");
 const list_view_dto_1 = require("../common/listviewDTO/list-view.dto");
-const multer_1 = require("multer");
+const tenant_file_interceptor_1 = require("../common/upload/tenant-file.interceptor");
 const platform_express_1 = require("@nestjs/platform-express");
-const path_1 = require("path");
+const require_permission_decorator_1 = require("../auth/require-permission.decorator");
+const POLICY_DOCUMENT_MAX_BYTES = 5 * 1024 * 1024;
 let PolicyController = class PolicyController {
     constructor(policyService) {
         this.policyService = policyService;
@@ -144,15 +145,15 @@ let PolicyController = class PolicyController {
 exports.PolicyController = PolicyController;
 __decorate([
     (0, common_1.Post)('create-policy'),
+    (0, require_permission_decorator_1.RequirePermission)('Policy', 'ADD', 'All Policies'),
     (0, common_1.UseGuards)(api_key_guard_1.ApiKeyGuard, jwt_auth_guard_1.JwtAuthGuard),
     (0, common_1.UseInterceptors)((0, platform_express_1.FileInterceptor)('documents', {
-        storage: (0, multer_1.diskStorage)({
-            destination: './uploads/policy_documents',
-            filename: (req, file, cb) => {
-                const uniqueName = 'policy-' + Date.now() + (0, path_1.extname)(file.originalname);
-                cb(null, uniqueName);
-            },
-        }),
+        storage: (0, tenant_file_interceptor_1.tempDiskStorage)(),
+        limits: { fileSize: POLICY_DOCUMENT_MAX_BYTES },
+    }), (0, tenant_file_interceptor_1.TenantFileInterceptor)({
+        prefix: 'policy',
+        allowedKinds: ['documents', 'images'],
+        maxBytes: POLICY_DOCUMENT_MAX_BYTES,
     })),
     __param(0, (0, common_1.UploadedFile)()),
     __param(1, (0, common_1.Body)()),
@@ -180,6 +181,7 @@ __decorate([
 ], PolicyController.prototype, "findOne", null);
 __decorate([
     (0, common_1.Post)('update-policy'),
+    (0, require_permission_decorator_1.RequirePermission)('Policy', 'EDIT', 'All Policies'),
     (0, common_1.UseGuards)(api_key_guard_1.ApiKeyGuard, jwt_auth_guard_1.JwtAuthGuard),
     __param(0, (0, common_1.Body)()),
     __param(1, (0, common_1.Req)()),
@@ -191,13 +193,12 @@ __decorate([
     (0, common_1.Post)('versions'),
     (0, common_1.UseGuards)(api_key_guard_1.ApiKeyGuard, jwt_auth_guard_1.JwtAuthGuard),
     (0, common_1.UseInterceptors)((0, platform_express_1.FileInterceptor)('documents', {
-        storage: (0, multer_1.diskStorage)({
-            destination: './uploads/policy_documents',
-            filename: (req, file, cb) => {
-                const uniqueName = 'policy-' + Date.now() + (0, path_1.extname)(file.originalname);
-                cb(null, uniqueName);
-            },
-        }),
+        storage: (0, tenant_file_interceptor_1.tempDiskStorage)(),
+        limits: { fileSize: POLICY_DOCUMENT_MAX_BYTES },
+    }), (0, tenant_file_interceptor_1.TenantFileInterceptor)({
+        prefix: 'policy',
+        allowedKinds: ['documents', 'images'],
+        maxBytes: POLICY_DOCUMENT_MAX_BYTES,
     })),
     __param(0, (0, common_1.UploadedFile)()),
     __param(1, (0, common_1.Body)()),
@@ -208,6 +209,7 @@ __decorate([
 ], PolicyController.prototype, "createVersion", null);
 __decorate([
     (0, common_1.Post)('versions/publish'),
+    (0, require_permission_decorator_1.RequirePermission)('Policy', 'EDIT', 'All Policies'),
     (0, common_1.UseGuards)(api_key_guard_1.ApiKeyGuard, jwt_auth_guard_1.JwtAuthGuard),
     __param(0, (0, common_1.Body)('policy_id')),
     __param(1, (0, common_1.Body)('versionId')),
@@ -218,6 +220,7 @@ __decorate([
 ], PolicyController.prototype, "publishVersion", null);
 __decorate([
     (0, common_1.Post)('versions/unpublish'),
+    (0, require_permission_decorator_1.RequirePermission)('Policy', 'EDIT', 'All Policies'),
     (0, common_1.UseGuards)(api_key_guard_1.ApiKeyGuard, jwt_auth_guard_1.JwtAuthGuard),
     __param(0, (0, common_1.Body)('policy_id')),
     __param(1, (0, common_1.Body)('versionId')),
@@ -228,6 +231,7 @@ __decorate([
 ], PolicyController.prototype, "unpublishVersion", null);
 __decorate([
     (0, common_1.Post)('versions/mark-all-acknowledged'),
+    (0, require_permission_decorator_1.RequirePermission)('Policy', 'EDIT', 'All Policies'),
     (0, common_1.UseGuards)(api_key_guard_1.ApiKeyGuard, jwt_auth_guard_1.JwtAuthGuard),
     __param(0, (0, common_1.Body)('policy_id')),
     __param(1, (0, common_1.Body)('versionId')),
@@ -257,15 +261,15 @@ __decorate([
 ], PolicyController.prototype, "acknowledgePolicy", null);
 __decorate([
     (0, common_1.Post)('update-draft'),
+    (0, require_permission_decorator_1.RequirePermission)('Policy', 'EDIT', 'All Policies'),
     (0, common_1.UseGuards)(api_key_guard_1.ApiKeyGuard, jwt_auth_guard_1.JwtAuthGuard),
     (0, common_1.UseInterceptors)((0, platform_express_1.FileInterceptor)('documents', {
-        storage: (0, multer_1.diskStorage)({
-            destination: './uploads/policy_documents',
-            filename: (req, file, cb) => {
-                const uniqueName = 'policy-' + Date.now() + (0, path_1.extname)(file.originalname);
-                cb(null, uniqueName);
-            },
-        }),
+        storage: (0, tenant_file_interceptor_1.tempDiskStorage)(),
+        limits: { fileSize: POLICY_DOCUMENT_MAX_BYTES },
+    }), (0, tenant_file_interceptor_1.TenantFileInterceptor)({
+        prefix: 'policy',
+        allowedKinds: ['documents', 'images'],
+        maxBytes: POLICY_DOCUMENT_MAX_BYTES,
     })),
     __param(0, (0, common_1.UploadedFile)()),
     __param(1, (0, common_1.Body)('policy_id')),
@@ -286,6 +290,7 @@ __decorate([
 ], PolicyController.prototype, "getAcknowledgements", null);
 __decorate([
     (0, common_1.Post)('versions/send-reminder'),
+    (0, require_permission_decorator_1.RequirePermission)('Policy', 'EDIT', 'All Policies'),
     (0, common_1.UseGuards)(api_key_guard_1.ApiKeyGuard, jwt_auth_guard_1.JwtAuthGuard),
     __param(0, (0, common_1.Body)('policy_id')),
     __param(1, (0, common_1.Body)('versionId')),

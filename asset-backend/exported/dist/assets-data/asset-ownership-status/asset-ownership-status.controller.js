@@ -19,9 +19,11 @@ const create_asset_ownership_status_dto_1 = require("./dto/create-asset-ownershi
 const update_asset_ownership_status_dto_1 = require("./dto/update-asset-ownership-status.dto");
 const api_key_guard_1 = require("../../auth/api-key.guard");
 const jwt_auth_guard_1 = require("../../auth/jwt-auth.guard");
+const require_permission_decorator_1 = require("../../auth/require-permission.decorator");
 const delete_asset_ownership_status_dto_1 = require("./dto/delete-asset-ownership-status.dto");
 const list_view_dto_1 = require("../../common/listviewDTO/list-view.dto");
 const crypto_utils_1 = require("../../common/encryption_decryption/crypto-utils");
+const safe_error_message_1 = require("../../common/errors/safe-error-message");
 let AssetOwnershipStatusController = class AssetOwnershipStatusController {
     constructor(assetOwnershipStatusService) {
         this.assetOwnershipStatusService = assetOwnershipStatusService;
@@ -55,7 +57,7 @@ let AssetOwnershipStatusController = class AssetOwnershipStatusController {
             return {
                 success: false,
                 message: 'Failed to fetch ownership statuses',
-                error: error.message,
+                error: (0, safe_error_message_1.safeErrorMessage)(error),
             };
         }
     }
@@ -67,7 +69,7 @@ let AssetOwnershipStatusController = class AssetOwnershipStatusController {
         catch (error) {
             return res.status(error.status || 500).json({
                 statusCode: error.status || 500,
-                message: error.message || 'Internal server error.',
+                message: (0, safe_error_message_1.safeErrorMessage)(error, 'Internal server error.'),
             });
         }
     }
@@ -87,7 +89,7 @@ let AssetOwnershipStatusController = class AssetOwnershipStatusController {
         catch (error) {
             return res.status(error.status || common_1.HttpStatus.INTERNAL_SERVER_ERROR).json({
                 status: error.status || common_1.HttpStatus.INTERNAL_SERVER_ERROR,
-                message: error.message,
+                message: (0, safe_error_message_1.safeErrorMessage)(error),
             });
         }
     }
@@ -135,6 +137,7 @@ let AssetOwnershipStatusController = class AssetOwnershipStatusController {
 exports.AssetOwnershipStatusController = AssetOwnershipStatusController;
 __decorate([
     (0, common_1.Post)('addAssetOwnershipStatus'),
+    (0, require_permission_decorator_1.RequirePermission)('Asset Setup', 'EDIT', 'Ownership types'),
     (0, common_1.UseGuards)(api_key_guard_1.ApiKeyGuard, jwt_auth_guard_1.JwtAuthGuard),
     __param(0, (0, common_1.Body)()),
     __param(1, (0, common_1.Req)()),
@@ -144,6 +147,7 @@ __decorate([
 ], AssetOwnershipStatusController.prototype, "createAssetOwnershipStatus", null);
 __decorate([
     (0, common_1.Post)('assetOwnershipStatusBulk'),
+    (0, require_permission_decorator_1.RequirePermission)('Asset Setup', 'EDIT', 'Ownership types'),
     (0, common_1.UseGuards)(api_key_guard_1.ApiKeyGuard, jwt_auth_guard_1.JwtAuthGuard),
     __param(0, (0, common_1.Body)()),
     __metadata("design:type", Function),
@@ -179,6 +183,7 @@ __decorate([
 ], AssetOwnershipStatusController.prototype, "fetchSingleAssetOwnershipStatus", null);
 __decorate([
     (0, common_1.Post)('updateAssetOwnershipStatus'),
+    (0, require_permission_decorator_1.RequirePermission)('Asset Setup', 'EDIT', 'Ownership types'),
     (0, common_1.UseGuards)(api_key_guard_1.ApiKeyGuard, jwt_auth_guard_1.JwtAuthGuard),
     __param(0, (0, common_1.Body)()),
     __param(1, (0, common_1.Req)()),
@@ -189,6 +194,7 @@ __decorate([
 ], AssetOwnershipStatusController.prototype, "updateAssetOwnershipStatus", null);
 __decorate([
     (0, common_1.Post)('disableAssetOwnershipStatus'),
+    (0, require_permission_decorator_1.RequirePermission)('Asset Setup', 'TOGGLE', 'Ownership types'),
     (0, common_1.UseGuards)(api_key_guard_1.ApiKeyGuard, jwt_auth_guard_1.JwtAuthGuard),
     __param(0, (0, common_1.Body)()),
     __param(1, (0, common_1.Res)()),
@@ -198,6 +204,7 @@ __decorate([
 ], AssetOwnershipStatusController.prototype, "disableAssetOwnershipStatus", null);
 __decorate([
     (0, common_1.Post)('deleteAssetOwnershipStatus'),
+    (0, require_permission_decorator_1.RequirePermission)('Asset Setup', 'DELETE', 'Ownership types'),
     (0, common_1.UseGuards)(api_key_guard_1.ApiKeyGuard, jwt_auth_guard_1.JwtAuthGuard),
     __param(0, (0, common_1.Body)()),
     __param(1, (0, common_1.Res)()),
@@ -207,6 +214,7 @@ __decorate([
 ], AssetOwnershipStatusController.prototype, "deleteAssetOwnershipStatus", null);
 __decorate([
     (0, common_1.Post)('enableAssetOwnershipStatus'),
+    (0, require_permission_decorator_1.RequirePermission)('Asset Setup', 'TOGGLE', 'Ownership types'),
     (0, common_1.UseGuards)(api_key_guard_1.ApiKeyGuard, jwt_auth_guard_1.JwtAuthGuard),
     __param(0, (0, common_1.Body)()),
     __param(1, (0, common_1.Res)()),

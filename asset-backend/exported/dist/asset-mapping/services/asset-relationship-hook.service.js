@@ -26,9 +26,9 @@ let AssetRelationshipHookService = class AssetRelationshipHookService {
         (CASE WHEN a_source.asset_sub_category_id = 7 THEN m.target_id ELSE m.asset_stocks_unique_id END) AS host_serial_id,
         (CASE WHEN a_source.asset_sub_category_id = 7 THEN m.asset_stocks_unique_id ELSE m.target_id END) AS guest_serial_id,
         COALESCE(ass_host.system_code, 'ID ' || m.asset_stocks_unique_id::text) AS host_system_code,
-        COALESCE(ass_host.asset_serial_title, a_host.asset_title, 'Host #' || m.asset_stocks_unique_id::text) AS host_name,
+        COALESCE(NULLIF(TRIM(ass_host.asset_serial_title), ''), a_host.asset_title, 'Host #' || m.asset_stocks_unique_id::text) AS host_name,
         COALESCE(ass_guest.system_code, 'ID ' || m.target_id::text) AS guest_system_code,
-        COALESCE(ass_guest.asset_serial_title, a_guest.asset_title, 'Guest #' || m.target_id::text) AS guest_name
+        COALESCE(NULLIF(TRIM(ass_guest.asset_serial_title), ''), a_guest.asset_title, 'Guest #' || m.target_id::text) AS guest_name
       FROM ${schema}.asset_mapping m
       LEFT JOIN ${schema}.asset_stock_serials ass_source ON ass_source.asset_stocks_unique_id = m.asset_stocks_unique_id
       LEFT JOIN ${schema}.assets a_source ON a_source.asset_id = ass_source.asset_id
@@ -74,8 +74,8 @@ let AssetRelationshipHookService = class AssetRelationshipHookService {
           t.forward_label,
           t.reverse_label,
           t.category AS rel_category,
-          COALESCE(ass_src.asset_serial_title, a_src.asset_title, 'Asset #' || m.asset_stocks_unique_id::text) AS source_name,
-          COALESCE(ass_tgt.asset_serial_title, a_tgt.asset_title, 'Asset #' || m.target_id::text) AS target_name,
+          COALESCE(NULLIF(TRIM(ass_src.asset_serial_title), ''), a_src.asset_title, 'Asset #' || m.asset_stocks_unique_id::text) AS source_name,
+          COALESCE(NULLIF(TRIM(ass_tgt.asset_serial_title), ''), a_tgt.asset_title, 'Asset #' || m.target_id::text) AS target_name,
           ass_src.asset_id AS source_asset_id,
           ass_tgt.asset_id AS target_asset_id
         FROM ${schema}.asset_mapping m
@@ -363,7 +363,7 @@ let AssetRelationshipHookService = class AssetRelationshipHookService {
       SELECT 
         ass.asset_stocks_unique_id,
         ass.system_code,
-        COALESCE(ass.asset_serial_title, a.asset_title, 'Host Asset') AS asset_name,
+        COALESCE(NULLIF(TRIM(ass.asset_serial_title), ''), a.asset_title, 'Host Asset') AS asset_name,
         ass.location_id,
         ass.current_status_id,
         ass.impact_status
@@ -395,7 +395,7 @@ let AssetRelationshipHookService = class AssetRelationshipHookService {
           m.asset_stocks_unique_id,
           m.target_id,
           ass_src.system_code AS src_system_code,
-          COALESCE(ass_src.asset_serial_title, a_src.asset_title, '') AS src_name,
+          COALESCE(NULLIF(TRIM(ass_src.asset_serial_title), ''), a_src.asset_title, '') AS src_name,
           ass_src.location_id AS src_location_id,
           ass_src.current_status_id AS src_status_id,
           ass_src.impact_status AS src_impact_status,
@@ -404,7 +404,7 @@ let AssetRelationshipHookService = class AssetRelationshipHookService {
           COALESCE(sc_src.sub_category_name, '') AS src_sub_cat_name,
 
           ass_tgt.system_code AS tgt_system_code,
-          COALESCE(ass_tgt.asset_serial_title, a_tgt.asset_title, '') AS tgt_name,
+          COALESCE(NULLIF(TRIM(ass_tgt.asset_serial_title), ''), a_tgt.asset_title, '') AS tgt_name,
           ass_tgt.location_id AS tgt_location_id,
           ass_tgt.current_status_id AS tgt_status_id,
           ass_tgt.impact_status AS tgt_impact_status,

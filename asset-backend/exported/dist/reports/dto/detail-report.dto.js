@@ -12,6 +12,8 @@ Object.defineProperty(exports, "__esModule", { value: true });
 exports.ScrapReportDto = exports.ScrapReportFiltersDto = exports.MaintenanceReportDto = exports.MaintenanceReportFiltersDto = exports.TransferReportDto = exports.TransferReportFiltersDto = exports.WarrantyReportDto = exports.WarrantyReportFiltersDto = exports.DepreciationReportDto = exports.DepreciationReportFiltersDto = exports.VendorReportDto = exports.VendorReportFiltersDto = void 0;
 const swagger_1 = require("@nestjs/swagger");
 const class_validator_1 = require("class-validator");
+const class_transformer_1 = require("class-transformer");
+const report_validation_1 = require("../report-validation");
 class VendorReportFiltersDto {
 }
 exports.VendorReportFiltersDto = VendorReportFiltersDto;
@@ -31,14 +33,12 @@ __decorate([
 ], VendorReportFiltersDto.prototype, "main_category_ids", void 0);
 __decorate([
     (0, swagger_1.ApiPropertyOptional)({ description: 'Purchase date from (YYYY-MM-DD)' }),
-    (0, class_validator_1.IsOptional)(),
-    (0, class_validator_1.IsString)(),
+    (0, report_validation_1.IsOptionalDateOnly)(),
     __metadata("design:type", String)
 ], VendorReportFiltersDto.prototype, "purchase_date_from", void 0);
 __decorate([
     (0, swagger_1.ApiPropertyOptional)({ description: 'Purchase date to (YYYY-MM-DD)' }),
-    (0, class_validator_1.IsOptional)(),
-    (0, class_validator_1.IsString)(),
+    (0, report_validation_1.IsOptionalDateOnly)(),
     __metadata("design:type", String)
 ], VendorReportFiltersDto.prototype, "purchase_date_to", void 0);
 class VendorReportDto {
@@ -47,6 +47,9 @@ exports.VendorReportDto = VendorReportDto;
 __decorate([
     (0, swagger_1.ApiPropertyOptional)({ type: VendorReportFiltersDto }),
     (0, class_validator_1.IsOptional)(),
+    (0, class_validator_1.IsObject)(),
+    (0, class_validator_1.ValidateNested)(),
+    (0, class_transformer_1.Type)(() => VendorReportFiltersDto),
     __metadata("design:type", VendorReportFiltersDto)
 ], VendorReportDto.prototype, "filters", void 0);
 __decorate([
@@ -111,6 +114,9 @@ exports.DepreciationReportDto = DepreciationReportDto;
 __decorate([
     (0, swagger_1.ApiPropertyOptional)({ type: DepreciationReportFiltersDto }),
     (0, class_validator_1.IsOptional)(),
+    (0, class_validator_1.IsObject)(),
+    (0, class_validator_1.ValidateNested)(),
+    (0, class_transformer_1.Type)(() => DepreciationReportFiltersDto),
     __metadata("design:type", DepreciationReportFiltersDto)
 ], DepreciationReportDto.prototype, "filters", void 0);
 __decorate([
@@ -160,14 +166,12 @@ __decorate([
 ], WarrantyReportFiltersDto.prototype, "asset_item_ids", void 0);
 __decorate([
     (0, swagger_1.ApiPropertyOptional)({ description: 'Warranty end date from (YYYY-MM-DD)' }),
-    (0, class_validator_1.IsOptional)(),
-    (0, class_validator_1.IsString)(),
+    (0, report_validation_1.IsOptionalDateOnly)(),
     __metadata("design:type", String)
 ], WarrantyReportFiltersDto.prototype, "expiry_date_from", void 0);
 __decorate([
     (0, swagger_1.ApiPropertyOptional)({ description: 'Warranty end date to (YYYY-MM-DD)' }),
-    (0, class_validator_1.IsOptional)(),
-    (0, class_validator_1.IsString)(),
+    (0, report_validation_1.IsOptionalDateOnly)(),
     __metadata("design:type", String)
 ], WarrantyReportFiltersDto.prototype, "expiry_date_to", void 0);
 __decorate([
@@ -185,6 +189,9 @@ exports.WarrantyReportDto = WarrantyReportDto;
 __decorate([
     (0, swagger_1.ApiPropertyOptional)({ type: WarrantyReportFiltersDto }),
     (0, class_validator_1.IsOptional)(),
+    (0, class_validator_1.IsObject)(),
+    (0, class_validator_1.ValidateNested)(),
+    (0, class_transformer_1.Type)(() => WarrantyReportFiltersDto),
     __metadata("design:type", WarrantyReportFiltersDto)
 ], WarrantyReportDto.prototype, "filters", void 0);
 __decorate([
@@ -242,14 +249,12 @@ __decorate([
 ], TransferReportFiltersDto.prototype, "status_ids", void 0);
 __decorate([
     (0, swagger_1.ApiPropertyOptional)({ description: 'Requested date from (YYYY-MM-DD)' }),
-    (0, class_validator_1.IsOptional)(),
-    (0, class_validator_1.IsString)(),
+    (0, report_validation_1.IsOptionalDateOnly)(),
     __metadata("design:type", String)
 ], TransferReportFiltersDto.prototype, "requested_date_from", void 0);
 __decorate([
     (0, swagger_1.ApiPropertyOptional)({ description: 'Requested date to (YYYY-MM-DD)' }),
-    (0, class_validator_1.IsOptional)(),
-    (0, class_validator_1.IsString)(),
+    (0, report_validation_1.IsOptionalDateOnly)(),
     __metadata("design:type", String)
 ], TransferReportFiltersDto.prototype, "requested_date_to", void 0);
 __decorate([
@@ -264,6 +269,9 @@ exports.TransferReportDto = TransferReportDto;
 __decorate([
     (0, swagger_1.ApiPropertyOptional)({ type: TransferReportFiltersDto }),
     (0, class_validator_1.IsOptional)(),
+    (0, class_validator_1.IsObject)(),
+    (0, class_validator_1.ValidateNested)(),
+    (0, class_transformer_1.Type)(() => TransferReportFiltersDto),
     __metadata("design:type", TransferReportFiltersDto)
 ], TransferReportDto.prototype, "filters", void 0);
 __decorate([
@@ -323,14 +331,12 @@ __decorate([
 ], MaintenanceReportFiltersDto.prototype, "working_status_ids", void 0);
 __decorate([
     (0, swagger_1.ApiPropertyOptional)({ description: 'Scheduled date from (YYYY-MM-DD)' }),
-    (0, class_validator_1.IsOptional)(),
-    (0, class_validator_1.IsString)(),
+    (0, report_validation_1.IsOptionalDateOnly)(),
     __metadata("design:type", String)
 ], MaintenanceReportFiltersDto.prototype, "scheduled_date_from", void 0);
 __decorate([
     (0, swagger_1.ApiPropertyOptional)({ description: 'Scheduled date to (YYYY-MM-DD)' }),
-    (0, class_validator_1.IsOptional)(),
-    (0, class_validator_1.IsString)(),
+    (0, report_validation_1.IsOptionalDateOnly)(),
     __metadata("design:type", String)
 ], MaintenanceReportFiltersDto.prototype, "scheduled_date_to", void 0);
 __decorate([
@@ -357,6 +363,9 @@ exports.MaintenanceReportDto = MaintenanceReportDto;
 __decorate([
     (0, swagger_1.ApiPropertyOptional)({ type: MaintenanceReportFiltersDto }),
     (0, class_validator_1.IsOptional)(),
+    (0, class_validator_1.IsObject)(),
+    (0, class_validator_1.ValidateNested)(),
+    (0, class_transformer_1.Type)(() => MaintenanceReportFiltersDto),
     __metadata("design:type", MaintenanceReportFiltersDto)
 ], MaintenanceReportDto.prototype, "filters", void 0);
 __decorate([
@@ -402,14 +411,12 @@ __decorate([
 ], ScrapReportFiltersDto.prototype, "disposal_methods", void 0);
 __decorate([
     (0, swagger_1.ApiPropertyOptional)({ description: 'Scrap date from (YYYY-MM-DD)' }),
-    (0, class_validator_1.IsOptional)(),
-    (0, class_validator_1.IsString)(),
+    (0, report_validation_1.IsOptionalDateOnly)(),
     __metadata("design:type", String)
 ], ScrapReportFiltersDto.prototype, "scrap_date_from", void 0);
 __decorate([
     (0, swagger_1.ApiPropertyOptional)({ description: 'Scrap date to (YYYY-MM-DD)' }),
-    (0, class_validator_1.IsOptional)(),
-    (0, class_validator_1.IsString)(),
+    (0, report_validation_1.IsOptionalDateOnly)(),
     __metadata("design:type", String)
 ], ScrapReportFiltersDto.prototype, "scrap_date_to", void 0);
 __decorate([
@@ -436,6 +443,9 @@ exports.ScrapReportDto = ScrapReportDto;
 __decorate([
     (0, swagger_1.ApiPropertyOptional)({ type: ScrapReportFiltersDto }),
     (0, class_validator_1.IsOptional)(),
+    (0, class_validator_1.IsObject)(),
+    (0, class_validator_1.ValidateNested)(),
+    (0, class_transformer_1.Type)(() => ScrapReportFiltersDto),
     __metadata("design:type", ScrapReportFiltersDto)
 ], ScrapReportDto.prototype, "filters", void 0);
 __decorate([

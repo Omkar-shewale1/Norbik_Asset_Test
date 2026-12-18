@@ -1,4 +1,6 @@
 import { AssetMappingRepository } from 'src/asset-mapping/entities/asset-mapping.entity';
+import { ApiResponseDto, BulkCreateResponseDto, BulkStatusResponseDto, PaginatedResponseDto } from 'src/common/dto/api-response.dto';
+import { BulkSelectionDto } from 'src/common/dto/bulk-selection.dto';
 import { ListViewDtoForExcleExport } from 'src/common/listviewDTO/list-view-export-excle.dto copy';
 import { ListViewDto } from 'src/common/listviewDTO/list-view.dto';
 import { NotificationHelper } from 'src/common/notifications/notifications.helper';
@@ -8,8 +10,6 @@ import { EntityLookupService } from 'src/organizational-profile/entity-lookup.se
 import { User } from 'src/organizational-profile/entity/organizational-user.entity';
 import { DataSource, Repository } from 'typeorm';
 import { AssetStockSerials } from '../stocks/entities/asset_stock_serials.entity';
-import { ApiResponseDto, BulkCreateResponseDto, BulkStatusResponseDto, PaginatedResponseDto } from 'src/common/dto/api-response.dto';
-import { BulkSelectionDto } from 'src/common/dto/bulk-selection.dto';
 import { BulkCreateProjectItemDto } from './dto/bulk-create-projects.dto';
 import { CreateProjectDto } from './dto/create-new-project.dto';
 import { DeleteProjectsResponseDto, ProjectDropdownItemDto, ProjectListItemDto, ProjectResponseDto } from './dto/project-response.dto';
@@ -32,6 +32,7 @@ export declare class AssetsProjectsService {
     createProject(payload: CreateProjectDto, createdBy: number): Promise<ApiResponseDto<AssetsProject>>;
     getProjectById(project_id: number): Promise<ProjectResponseDto | null>;
     updateProject(payload: UpdateProjectDto, user_id: number): Promise<ApiResponseDto<AssetsProject>>;
+    private getProjectIdsInUseUnscoped;
     deleteProjects(projectIds: number[], orgId: number): Promise<DeleteProjectsResponseDto>;
     activateProjects(projectIds: number[], systemUserId: number): Promise<BulkStatusResponseDto>;
     private getProjectDeactivationBlocker;

@@ -35,7 +35,7 @@ export declare class SoftwareInventoryController {
         message?: undefined;
     } | {
         status: boolean;
-        message: any;
+        message: string;
         data: any;
     }>;
     suggestOne(serialId: string, softwareKey: string): Promise<{
@@ -63,7 +63,7 @@ export declare class SoftwareInventoryController {
         message?: undefined;
     } | {
         status: boolean;
-        message: any;
+        message: string;
         data: any;
     }>;
     track(serialId: string, body: {
@@ -83,7 +83,7 @@ export declare class SoftwareInventoryController {
         message: string;
     } | {
         status: boolean;
-        message: any;
+        message: string;
         data?: undefined;
     }>;
     untrack(decisionId: string, req: Request): Promise<{
@@ -95,7 +95,7 @@ export declare class SoftwareInventoryController {
         message?: undefined;
     } | {
         status: boolean;
-        message: any;
+        message: string;
         data?: undefined;
     }>;
 }

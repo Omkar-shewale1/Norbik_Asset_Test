@@ -49,6 +49,7 @@ exports.AssetsProjectsService = void 0;
 const common_1 = require("@nestjs/common");
 const typeorm_1 = require("@nestjs/typeorm");
 const asset_mapping_entity_1 = require("../../asset-mapping/entities/asset-mapping.entity");
+const excel_export_formatting_1 = require("../../common/excel/excel-export-formatting");
 const notifications_helper_1 = require("../../common/notifications/notifications.helper");
 const keyset_pagination_1 = require("../../common/pagination/keyset-pagination");
 const dropdown_cache_service_1 = require("../../common/redis/dropdown-cache.service");
@@ -61,6 +62,10 @@ const typeorm_2 = require("typeorm");
 const XlsxPopulate = __importStar(require("xlsx-populate"));
 const asset_stock_serials_entity_1 = require("../stocks/entities/asset_stock_serials.entity");
 const assets_project_entity_1 = require("./entities/assets-project.entity");
+const safe_error_message_1 = require("../../common/errors/safe-error-message");
+const PROJECT_NAME_ALL_NUMERIC_MESSAGE = 'Project Name cannot contain only numbers. Please include at least one letter.';
+const normalizeProjectName = (value) => value === null || value === undefined ? '' : String(value).trim();
+const isAllNumericProjectName = (name) => /^\d+$/.test(name);
 let AssetsProjectsService = class AssetsProjectsService {
     constructor(dataSource, EntityLookupService, notificationHelper, redisService, assetsProjectRepo, userRepository, assetStockSerialsRepo, assetMappingRepository, dropdownCache) {
         this.dataSource = dataSource;
@@ -80,7 +85,7 @@ let AssetsProjectsService = class AssetsProjectsService {
                 prefix: 'organization-projects',
                 dto: dto,
                 schema: dto.schema,
-                login_user_id: dto.login_user_id
+                login_user_id: dto.login_user_id,
             });
             console.log(cacheKey);
             console.time('REDIS-GET');
@@ -101,7 +106,9 @@ let AssetsProjectsService = class AssetsProjectsService {
             const rangeFilters = dto.range_filters || [];
             const dateBetween = dto.date_between || null;
             const knownTotalRaw = dto?.knownTotal ?? dto?.known_total;
-            const knownTotalVal = knownTotalRaw != null && !Number.isNaN(Number(knownTotalRaw)) ? Number(knownTotalRaw) : null;
+            const knownTotalVal = knownTotalRaw != null && !Number.isNaN(Number(knownTotalRaw))
+                ? Number(knownTotalRaw)
+                : null;
             const cursorToken = typeof d.cursor === 'string' ? d.cursor : null;
             const direction = d.direction === 'prev' ? 'prev' : 'next';
             const jumpToLast = d.jumpToLast === true || dto.isLastPageMode === true;
@@ -109,7 +116,12 @@ let AssetsProjectsService = class AssetsProjectsService {
             const usingOffset = !!jumpPage && jumpPage > 1 && !jumpToLast;
             console.timeEnd('INPUT');
             console.time('QUERY_BUILDER');
-            const intColumns = ['project_id', 'created_by', 'department_id', 'is_active'];
+            const intColumns = [
+                'project_id',
+                'created_by',
+                'department_id',
+                'is_active',
+            ];
             const buildBaseQuery = (qb) => {
                 return qb
                     .select([
@@ -138,7 +150,10 @@ let AssetsProjectsService = class AssetsProjectsService {
                 searchArray.forEach((s, i) => {
                     if (!s.values?.length)
                         return;
-                    const value = s.values.map((v) => v.trim()).filter(Boolean).join(' ');
+                    const value = s.values
+                        .map((v) => v.trim())
+                        .filter(Boolean)
+                        .join(' ');
                     qb.andWhere(`(project.project_name ILIKE :s${i}
           OR project.project_code ILIKE :s${i}
           OR project.contact_person ILIKE :s${i}
@@ -178,7 +193,11 @@ let AssetsProjectsService = class AssetsProjectsService {
             console.timeEnd('SEARCH_FILTERS');
             console.time('COUNT_QUERY');
             const countKey = 'organization-projects-count:' +
-                JSON.stringify({ search: searchArray, filters: filtersArray, branchIds });
+                JSON.stringify({
+                    search: searchArray,
+                    filters: filtersArray,
+                    branchIds,
+                });
             const total = await (0, keyset_pagination_1.getCachedCount)(this.redisService, countKey, async () => {
                 const countQb = this.assetsProjectRepo
                     .createQueryBuilder('project')
@@ -200,20 +219,29 @@ let AssetsProjectsService = class AssetsProjectsService {
                 is_active: 'project.is_active',
                 created_at: 'project.created_at',
                 department_name: 'department.department_name',
-                asset_count: 'asset_count',
+                asset_count: 'COUNT(DISTINCT serial.asset_stocks_unique_id)',
             };
             const idColumn = 'project_id';
             const idDbColumn = 'project.project_id';
             const defaultSort = { column: 'project_id', order: 'DESC' };
             if (dto.getAll === true) {
                 (0, keyset_pagination_1.buildKeyset)({
-                    qb, columnMap: sortableMap, sort: sortArray, defaultSort,
-                    idColumn, idDbColumn, cursor: null, direction: 'next',
+                    qb,
+                    columnMap: sortableMap,
+                    sort: sortArray,
+                    defaultSort,
+                    idColumn,
+                    idDbColumn,
+                    cursor: null,
+                    direction: 'next',
                 });
                 const result = await qb.getRawAndEntities();
+                const projectInUse = await this.getProjectIdsInUseUnscoped(result.entities.map((e) => e.project_id));
                 const mergedRows = result.entities.map((item, i) => ({
                     ...item,
                     asset_count: Number(result.raw[i]?.asset_count || 0),
+                    canDelete: !projectInUse.has(Number(item.project_id)),
+                    canDeactivate: !projectInUse.has(Number(item.project_id)),
                     department_name: result.raw[i]?.department_name ??
                         item?.department_info?.department_name ??
                         null,
@@ -246,21 +274,40 @@ let AssetsProjectsService = class AssetsProjectsService {
             let plan;
             if (jumpToLast) {
                 plan = (0, keyset_pagination_1.buildKeyset)({
-                    qb, columnMap: sortableMap, sort: sortArray, defaultSort,
-                    idColumn, idDbColumn, cursor: null, direction: 'prev',
+                    qb,
+                    columnMap: sortableMap,
+                    sort: sortArray,
+                    defaultSort,
+                    idColumn,
+                    idDbColumn,
+                    cursor: null,
+                    direction: 'prev',
                 });
             }
             else if (usingOffset) {
                 plan = (0, keyset_pagination_1.buildKeyset)({
-                    qb, columnMap: sortableMap, sort: sortArray, defaultSort,
-                    idColumn, idDbColumn, cursor: null, direction: 'next',
+                    qb,
+                    columnMap: sortableMap,
+                    sort: sortArray,
+                    defaultSort,
+                    idColumn,
+                    idDbColumn,
+                    cursor: null,
+                    direction: 'next',
                 });
                 (0, keyset_pagination_1.applyOffsetRaw)(qb, jumpPage, limit);
             }
             else {
                 plan = (0, keyset_pagination_1.buildKeyset)({
-                    qb, columnMap: sortableMap, sort: sortArray, defaultSort,
-                    idColumn, idDbColumn, cursor: cursorToken, direction,
+                    qb,
+                    columnMap: sortableMap,
+                    sort: sortArray,
+                    defaultSort,
+                    idColumn,
+                    idDbColumn,
+                    cursor: cursorToken,
+                    direction,
+                    predicate: 'having',
                 });
             }
             console.timeEnd('MAIN_QUERY');
@@ -268,9 +315,12 @@ let AssetsProjectsService = class AssetsProjectsService {
             const result = usingOffset
                 ? await qb.getRawAndEntities()
                 : await qb.limit(limit + 1).getRawAndEntities();
+            const projectInUse = await this.getProjectIdsInUseUnscoped(result.entities.map((e) => e.project_id));
             const mergedRows = result.entities.map((item, i) => ({
                 ...item,
                 asset_count: Number(result.raw[i]?.asset_count || 0),
+                canDelete: !projectInUse.has(Number(item.project_id)),
+                canDeactivate: !projectInUse.has(Number(item.project_id)),
                 department_name: result.raw[i]?.department_name ??
                     item?.department_info?.department_name ??
                     null,
@@ -287,20 +337,32 @@ let AssetsProjectsService = class AssetsProjectsService {
                     page: {
                         data,
                         startCursor: first
-                            ? (0, keyset_pagination_1.encodeCursor)({ v: first[plan.sortColumn] ?? null, id: first[idColumn] })
+                            ? (0, keyset_pagination_1.encodeCursor)({
+                                v: first[plan.sortColumn] ?? null,
+                                id: first[idColumn],
+                            })
                             : null,
                         endCursor: last
-                            ? (0, keyset_pagination_1.encodeCursor)({ v: last[plan.sortColumn] ?? null, id: last[idColumn] })
+                            ? (0, keyset_pagination_1.encodeCursor)({
+                                v: last[plan.sortColumn] ?? null,
+                                id: last[idColumn],
+                            })
                             : null,
                         hasNextPage: jumpPage < totalPages,
                         hasPrevPage: jumpPage > 1,
                     },
-                    limit, total, currentPage: jumpPage,
+                    limit,
+                    total,
+                    currentPage: jumpPage,
                 });
             }
             else {
                 const page = (0, keyset_pagination_1.finalizePage)({
-                    rows: mergedRows, limit, plan, idColumn, hadCursor: !!cursorToken,
+                    rows: mergedRows,
+                    limit,
+                    plan,
+                    idColumn,
+                    hadCursor: !!cursorToken,
                 });
                 data = page.data;
                 if (jumpToLast) {
@@ -308,7 +370,9 @@ let AssetsProjectsService = class AssetsProjectsService {
                     page.hasPrevPage = total > data.length;
                 }
                 meta = (0, keyset_pagination_1.buildListMeta)({
-                    page, limit, total,
+                    page,
+                    limit,
+                    total,
                     currentPage: jumpToLast ? totalPages : 1,
                 });
             }
@@ -341,7 +405,7 @@ let AssetsProjectsService = class AssetsProjectsService {
                     .select([
                     'project.project_id',
                     'project.project_name',
-                    'project.project_code'
+                    'project.project_code',
                 ])
                     .where('project.is_deleted = :deleted', { deleted: 0 })
                     .andWhere('project.is_active = :active', { active: 1 });
@@ -355,7 +419,7 @@ let AssetsProjectsService = class AssetsProjectsService {
             }
             catch (error) {
                 console.error('Error fetching project dropdown:', error);
-                throw new common_1.BadRequestException(`Error fetching project dropdown: ${error.message}`);
+                throw new common_1.BadRequestException(`Error fetching project dropdown: ${(0, safe_error_message_1.safeErrorMessage)(error)}`);
             }
         });
     }
@@ -395,7 +459,9 @@ let AssetsProjectsService = class AssetsProjectsService {
                 const cleanCode = payload.project_code.trim();
                 const existingCode = await this.assetsProjectRepo
                     .createQueryBuilder('project')
-                    .where('LOWER(TRIM(project.project_code)) = LOWER(:code)', { code: cleanCode })
+                    .where('LOWER(TRIM(project.project_code)) = LOWER(:code)', {
+                    code: cleanCode,
+                })
                     .getOne();
                 if (existingCode) {
                     return {
@@ -407,11 +473,29 @@ let AssetsProjectsService = class AssetsProjectsService {
                 }
             }
             console.log('POINT:2');
-            const projectName = payload.project_name?.trim();
+            const projectName = normalizeProjectName(payload.project_name);
+            if (!projectName) {
+                return {
+                    status: 400,
+                    success: false,
+                    message: 'Project Name is required.',
+                    data: null,
+                };
+            }
+            if (isAllNumericProjectName(projectName)) {
+                return {
+                    status: 400,
+                    success: false,
+                    message: PROJECT_NAME_ALL_NUMERIC_MESSAGE,
+                    data: null,
+                };
+            }
             if (projectName) {
                 const existingProject = await this.assetsProjectRepo
                     .createQueryBuilder('project')
-                    .where('LOWER(TRIM(project.project_name)) = LOWER(:name)', { name: projectName })
+                    .where('LOWER(TRIM(project.project_name)) = LOWER(:name)', {
+                    name: projectName,
+                })
                     .andWhere('project.is_deleted = 0')
                     .getOne();
                 if (existingProject) {
@@ -436,12 +520,12 @@ let AssetsProjectsService = class AssetsProjectsService {
             };
             console.log('POINT:4');
             const savedProject = await this.assetsProjectRepo.save(newProject);
-            console.log("POINT:4");
+            console.log('POINT:4');
             const PROJECT_CREATION_EVENT_ID = 45;
             const createdUser = await this.userRepository.findOne({
                 where: { user_id: createdBy },
             });
-            console.log("test:1212", createdUser);
+            console.log("test:1212", createdUser?.user_id);
             const contextData = {
                 project: {
                     project_name: savedProject.project_name,
@@ -457,29 +541,48 @@ let AssetsProjectsService = class AssetsProjectsService {
                     recipient_email: createdUser.users_business_email,
                 });
             }
-            await this.notificationHelper.triggerEventNotification({
-                eventId: PROJECT_CREATION_EVENT_ID,
-                contextData,
-                recipients,
-                meta: {
-                    trace_id: `PROJECT_CREATE_${savedProject.project_id}`,
-                },
-            });
-            console.log('REDIS UPDATE:PROJECT-ADD');
-            await this.redisService.delByPattern('organization-projects:*');
-            await this.dropdownCache.invalidate(dropdown_entities_1.DROPDOWN.PROJECT);
-            return {
-                status: 201,
-                success: true,
-                message: 'Project created successfully',
-                data: savedProject,
-            };
+            {
+                console.log('test:1212', createdUser);
+                const contextData = {
+                    project: {
+                        project_name: savedProject.project_name,
+                        project_code: savedProject.project_code,
+                        created_by: `${createdUser?.first_name ?? ''} ${createdUser?.last_name ?? ''}`.trim(),
+                    },
+                };
+                const recipients = [];
+                if (createdUser?.users_business_email) {
+                    recipients.push({
+                        recipient_type: 'user',
+                        recipient_id: String(createdUser.user_id),
+                        recipient_email: createdUser.users_business_email,
+                    });
+                }
+                await this.notificationHelper.triggerEventNotification({
+                    eventId: PROJECT_CREATION_EVENT_ID,
+                    contextData,
+                    recipients,
+                    meta: {
+                        trace_id: `PROJECT_CREATE_${savedProject.project_id}`,
+                    },
+                });
+                console.log('REDIS UPDATE:PROJECT-ADD');
+                await this.redisService.delByPattern('organization-projects:*');
+                await this.dropdownCache.invalidate(dropdown_entities_1.DROPDOWN.PROJECT);
+                return {
+                    status: 201,
+                    success: true,
+                    message: 'Project created successfully',
+                    data: savedProject,
+                };
+            }
         }
         catch (error) {
             console.error('Error creating project:', error);
             if (error?.code === '23505') {
                 const detail = error?.detail || '';
-                if (detail.includes('project_code') || error?.constraint?.includes('project_code')) {
+                if (detail.includes('project_code') ||
+                    error?.constraint?.includes('project_code')) {
                     return {
                         status: 409,
                         success: false,
@@ -487,7 +590,8 @@ let AssetsProjectsService = class AssetsProjectsService {
                         data: null,
                     };
                 }
-                if (detail.includes('project_name') || error?.constraint?.includes('project_name')) {
+                if (detail.includes('project_name') ||
+                    error?.constraint?.includes('project_name')) {
                     return {
                         status: 409,
                         success: false,
@@ -505,7 +609,7 @@ let AssetsProjectsService = class AssetsProjectsService {
             return {
                 status: 500,
                 success: false,
-                message: error?.message || 'Failed to create project',
+                message: (0, safe_error_message_1.safeErrorMessage)(error, 'Failed to create project'),
                 data: null,
             };
         }
@@ -535,7 +639,7 @@ let AssetsProjectsService = class AssetsProjectsService {
             return {
                 status: 400,
                 success: false,
-                message: "Project ID is required to update a project.",
+                message: 'Project ID is required to update a project.',
             };
         }
         const existingProject = await this.assetsProjectRepo.findOne({
@@ -548,11 +652,15 @@ let AssetsProjectsService = class AssetsProjectsService {
                 message: `Project with ID ${project_id} not found or deleted.`,
             };
         }
-        if (project_code && project_code.trim().toLowerCase() !== (existingProject.project_code || '').trim().toLowerCase()) {
+        if (project_code &&
+            project_code.trim().toLowerCase() !==
+                (existingProject.project_code || '').trim().toLowerCase()) {
             const cleanCode = project_code.trim();
             const duplicateCode = await this.assetsProjectRepo
                 .createQueryBuilder('project')
-                .where('LOWER(TRIM(project.project_code)) = LOWER(:code)', { code: cleanCode })
+                .where('LOWER(TRIM(project.project_code)) = LOWER(:code)', {
+                code: cleanCode,
+            })
                 .andWhere('project.project_id != :id', { id: project_id })
                 .getOne();
             if (duplicateCode) {
@@ -564,11 +672,15 @@ let AssetsProjectsService = class AssetsProjectsService {
             }
             existingProject.project_code = cleanCode;
         }
-        if (project_name && project_name.trim().toLowerCase() !== (existingProject.project_name || '').trim().toLowerCase()) {
+        if (project_name &&
+            project_name.trim().toLowerCase() !==
+                (existingProject.project_name || '').trim().toLowerCase()) {
             const cleanName = project_name.trim();
             const duplicateName = await this.assetsProjectRepo
                 .createQueryBuilder('project')
-                .where('LOWER(TRIM(project.project_name)) = LOWER(:name)', { name: cleanName })
+                .where('LOWER(TRIM(project.project_name)) = LOWER(:name)', {
+                name: cleanName,
+            })
                 .andWhere('project.project_id != :id', { id: project_id })
                 .andWhere('project.is_deleted = 0')
                 .getOne();
@@ -594,11 +706,20 @@ let AssetsProjectsService = class AssetsProjectsService {
                 };
             }
         }
-        existingProject.contact_person = contact_person !== undefined ? (contact_person || null) : existingProject.contact_person;
-        existingProject.project_email = project_email !== undefined ? (project_email || null) : existingProject.project_email;
-        existingProject.department_id = department_id !== undefined ? department_id : existingProject.department_id;
+        existingProject.contact_person =
+            contact_person !== undefined
+                ? contact_person || null
+                : existingProject.contact_person;
+        existingProject.project_email =
+            project_email !== undefined
+                ? project_email || null
+                : existingProject.project_email;
+        existingProject.department_id =
+            department_id !== undefined
+                ? department_id
+                : existingProject.department_id;
         existingProject.is_active =
-            typeof is_active !== "undefined" ? is_active : existingProject.is_active;
+            typeof is_active !== 'undefined' ? is_active : existingProject.is_active;
         existingProject.updated_at = new Date();
         await this.assetsProjectRepo.save(existingProject);
         console.log('REDIS UPDATE:PROJECT-UPDATE');
@@ -607,9 +728,35 @@ let AssetsProjectsService = class AssetsProjectsService {
         return {
             status: 200,
             success: true,
-            message: "Project updated successfully",
+            message: 'Project updated successfully',
             data: existingProject,
         };
+    }
+    async getProjectIdsInUseUnscoped(ids) {
+        const list = (ids || []).map((id) => Number(id)).filter((id) => Number.isFinite(id));
+        const inUse = new Set();
+        if (list.length === 0)
+            return inUse;
+        const mapped = await this.assetMappingRepository
+            .createQueryBuilder('am')
+            .select('am.target_id', 'id')
+            .where('am.target_id IN (:...ids)', { ids: list })
+            .andWhere('am.target_type = :type', { type: 'PROJECT' })
+            .andWhere('am.is_deleted = 0')
+            .andWhere('am.is_active = 1')
+            .groupBy('am.target_id')
+            .getRawMany();
+        mapped.forEach((r) => inUse.add(Number(r.id)));
+        const serials = await this.assetStockSerialsRepo
+            .createQueryBuilder('s')
+            .select('s.project_id', 'id')
+            .where('s.project_id IN (:...ids)', { ids: list })
+            .andWhere('s.is_deleted = 0')
+            .andWhere('s.project_id IS NOT NULL')
+            .groupBy('s.project_id')
+            .getRawMany();
+        serials.forEach((r) => inUse.add(Number(r.id)));
+        return inUse;
     }
     async deleteProjects(projectIds, orgId) {
         if (!Array.isArray(projectIds) || projectIds.length === 0) {
@@ -620,8 +767,16 @@ let AssetsProjectsService = class AssetsProjectsService {
         }
         const deletedProjects = [];
         const failedProjects = [];
+        const inUseProjects = await this.getProjectIdsInUseUnscoped(projectIds);
         for (const project_id of projectIds) {
             try {
+                if (inUseProjects.has(Number(project_id))) {
+                    failedProjects.push({
+                        project_id,
+                        message: 'Project is in use and cannot be deleted (it may be used in other branches).',
+                    });
+                    continue;
+                }
                 const existingProject = await this.assetsProjectRepo.findOne({
                     where: { project_id },
                 });
@@ -825,22 +980,20 @@ let AssetsProjectsService = class AssetsProjectsService {
         try {
             const workbook = await XlsxPopulate.fromBlankAsync();
             const mainSheet = workbook.sheet(0);
-            mainSheet.name("Project_Template");
+            mainSheet.name('Project_Template');
             const instructions = [
-                "Instructions:",
-                "1. Fill in the project details starting from row 7.",
-                "2. Do not edit the header row (Row 6).",
-                "3. Project Name is mandatory.",
+                'Instructions:',
+                '1. Fill in the project details starting from row 7.',
+                '2. Do not edit the header row (Row 6).',
+                '3. Project Name is mandatory.',
             ];
             instructions.forEach((text, idx) => {
                 mainSheet
                     .cell(idx + 1, 1)
                     .value(text)
-                    .style({ bold: true, fontColor: "0000FF" });
+                    .style({ bold: true, fontColor: '0000FF' });
             });
-            const headers = [
-                { label: "Project Name", required: true },
-            ];
+            const headers = [{ label: 'Project Name', required: true }];
             const columnWidths = [35];
             columnWidths.forEach((width, index) => {
                 mainSheet.column(index + 1).width(width);
@@ -849,14 +1002,14 @@ let AssetsProjectsService = class AssetsProjectsService {
                 const cell = mainSheet.cell(6, index + 1);
                 cell.value(item.label).style({ bold: true });
                 if (item.required) {
-                    cell.style({ fill: "FFCCCC" });
+                    cell.style({ fill: 'FFCCCC' });
                 }
             });
             return await workbook.outputAsync();
         }
         catch (error) {
-            console.error("Error generating project template:", error);
-            throw new Error("Failed to generate project template");
+            console.error('Error generating project template:', error);
+            throw new Error('Failed to generate project template');
         }
     }
     async bulkCreateProjects(dtos, organization_Id, decrypted_system_user_id) {
@@ -872,7 +1025,7 @@ let AssetsProjectsService = class AssetsProjectsService {
         const payloads = dtos.map((dto) => {
             const p = { is_active: 1 };
             projectImportSchema.forEach((col) => {
-                p[col.key] = dto[col.key]?.trim?.() ?? null;
+                p[col.key] = normalizeProjectName(dto[col.key]) || null;
                 p[`original_${col.key}`] = dto[col.key] ?? null;
             });
             return p;
@@ -897,9 +1050,7 @@ let AssetsProjectsService = class AssetsProjectsService {
                 }
             }
         }
-        const projectNames = payloads
-            .map((p) => p.project_name)
-            .filter(Boolean);
+        const projectNames = payloads.map((p) => p.project_name).filter(Boolean);
         const existingNames = new Set();
         if (projectNames.length > 0) {
             const existingProjects = await this.dataSource
@@ -928,6 +1079,13 @@ let AssetsProjectsService = class AssetsProjectsService {
                 errorProjects.push({
                     project_name: payload.original_project_name,
                     reason: 'Missing required field: Project Name',
+                });
+                continue;
+            }
+            if (isAllNumericProjectName(cleanName)) {
+                errorProjects.push({
+                    project_name: payload.original_project_name,
+                    reason: PROJECT_NAME_ALL_NUMERIC_MESSAGE,
                 });
                 continue;
             }
@@ -971,7 +1129,11 @@ let AssetsProjectsService = class AssetsProjectsService {
             return {
                 status: common_1.HttpStatus.CONFLICT,
                 message: 'No projects created.',
-                data: { created_count: 0, created_records: [], error_records: errorProjects },
+                data: {
+                    created_count: 0,
+                    created_records: [],
+                    error_records: errorProjects,
+                },
             };
         }
         let savedProjects = [];
@@ -991,11 +1153,15 @@ let AssetsProjectsService = class AssetsProjectsService {
             if (err?.code === '23505') {
                 const detail = err?.detail || '';
                 let conflictReason = 'Duplicate record found in database.';
-                if (detail.includes('project_code') || err?.constraint?.includes('project_code')) {
-                    conflictReason = 'One or more Project Codes in the import batch already exist in the database.';
+                if (detail.includes('project_code') ||
+                    err?.constraint?.includes('project_code')) {
+                    conflictReason =
+                        'One or more Project Codes in the import batch already exist in the database.';
                 }
-                else if (detail.includes('project_name') || err?.constraint?.includes('project_name')) {
-                    conflictReason = 'One or more Project Names in the import batch already exist in the database.';
+                else if (detail.includes('project_name') ||
+                    err?.constraint?.includes('project_name')) {
+                    conflictReason =
+                        'One or more Project Names in the import batch already exist in the database.';
                 }
                 return {
                     status: common_1.HttpStatus.CONFLICT,
@@ -1003,10 +1169,7 @@ let AssetsProjectsService = class AssetsProjectsService {
                     data: {
                         created_count: 0,
                         created_records: [],
-                        error_records: [
-                            ...errorProjects,
-                            { reason: conflictReason }
-                        ],
+                        error_records: [...errorProjects, { reason: conflictReason }],
                     },
                 };
             }
@@ -1066,27 +1229,31 @@ let AssetsProjectsService = class AssetsProjectsService {
             const rangeFilters = dto.range_filters || [];
             const dateBetween = dto.date_between;
             const selectedIds = dto.selectedIds || [];
-            const intColumns = ["project_id", "created_by", "department_id", "is_active"];
+            const intColumns = [
+                'project_id',
+                'created_by',
+                'department_id',
+                'is_active',
+            ];
             const qb = this.assetsProjectRepo
-                .createQueryBuilder("project")
-                .leftJoin("project.department_info", "department")
+                .createQueryBuilder('project')
+                .leftJoin('project.department_info', 'department')
                 .addSelect((subQ) => subQ
-                .select("COUNT(am.mapping_id)")
-                .from(asset_mapping_entity_1.AssetMappingRepository, "am")
-                .where(`
-          am.target_id = project.project_id
-          AND am.target_type = :projectType
-          AND am.is_deleted = 0
-          AND am.is_active = 1
-        `), "asset_count")
-                .setParameter("projectType", asset_mapping_entity_1.AssignTargetType.PROJECT)
-                .addSelect("department.department_id")
-                .addSelect("department.department_name")
-                .where("project.is_deleted = :deleted", { deleted: 0 });
+                .select('COUNT(DISTINCT serial.asset_stocks_unique_id)')
+                .from(asset_stock_serials_entity_1.AssetStockSerials, 'serial').where(`
+          serial.project_id = project.project_id
+          AND serial.is_deleted = 0
+          AND serial.is_active = 1
+        `), 'asset_count')
+                .addSelect('department.department_id')
+                .addSelect('department.department_name')
+                .where('project.is_deleted = :deleted', { deleted: 0 });
             if (dto.isSelectAll === true) {
                 const excludeIds = dto.excludeIds || [];
                 if (excludeIds.length > 0) {
-                    qb.andWhere('project.project_id NOT IN (:...excludeIds)', { excludeIds });
+                    qb.andWhere('project.project_id NOT IN (:...excludeIds)', {
+                        excludeIds,
+                    });
                 }
             }
             else if (selectedIds.length > 0) {
@@ -1095,7 +1262,7 @@ let AssetsProjectsService = class AssetsProjectsService {
             searchArray.forEach((s, i) => {
                 if (!s.values?.length)
                     return;
-                const value = s.values.join(" ");
+                const value = s.values.join(' ');
                 qb.andWhere(`(
           project.project_name ILIKE :s${i} OR
           project.project_code ILIKE :s${i} OR
@@ -1109,7 +1276,7 @@ let AssetsProjectsService = class AssetsProjectsService {
                     continue;
                 const isInt = intColumns.includes(f.column);
                 const values = f.values.map((v) => (isInt ? Number(v) : v));
-                if (f.column === "is_active") {
+                if (f.column === 'is_active') {
                     qb.andWhere(`project.is_active IN (:...activeVals)`, {
                         activeVals: values,
                     });
@@ -1132,7 +1299,7 @@ let AssetsProjectsService = class AssetsProjectsService {
             }
             if (dateBetween?.column && dateBetween?.date) {
                 const [colStart, colEnd] = dateBetween.column
-                    .split(",")
+                    .split(',')
                     .map((c) => c.trim());
                 const selectedDate = new Date(dateBetween.date);
                 const start = new Date(selectedDate.setHours(0, 0, 0, 0));
@@ -1151,13 +1318,26 @@ let AssetsProjectsService = class AssetsProjectsService {
                     });
                 }
             }
-            if (sortArray.length > 0) {
-                sortArray.forEach((s) => {
-                    qb.addOrderBy(`project.${s.column}`, s.order?.toUpperCase() === "DESC" ? "DESC" : "ASC");
+            const exportSortMap = {
+                project_id: 'project.project_id',
+                project_name: 'project.project_name',
+                project_code: 'project.project_code',
+                contact_person: 'project.contact_person',
+                project_email: 'project.project_email',
+                is_active: 'project.is_active',
+                created_at: 'project.created_at',
+                department_name: 'department.department_name',
+                asset_count: 'asset_count',
+            };
+            const exportSorts = sortArray.filter((s) => s?.column && exportSortMap[s.column]);
+            if (exportSorts.length > 0) {
+                exportSorts.forEach((s) => {
+                    qb.addOrderBy(exportSortMap[s.column], (0, keyset_pagination_1.statusSortOrder)(exportSortMap[s.column], s.order?.toUpperCase() === 'DESC' ? 'DESC' : 'ASC'), s.order?.toUpperCase() === 'DESC' ? 'NULLS LAST' : 'NULLS FIRST');
                 });
+                qb.addOrderBy('project.project_id', exportSorts[0].order?.toUpperCase() === 'DESC' ? 'DESC' : 'ASC');
             }
             else {
-                qb.addOrderBy("project.project_id", "DESC");
+                qb.addOrderBy('project.project_id', 'DESC');
             }
             const total = await qb.clone().getCount();
             const { raw, entities } = await qb.getRawAndEntities();
@@ -1172,12 +1352,15 @@ let AssetsProjectsService = class AssetsProjectsService {
                 'Sr. No.',
                 'Project ID',
                 'Project Name',
-                'Alloted Assets',
+                'Asset Count',
                 'Created On',
                 'Status',
             ];
             headers.forEach((header, index) => {
-                sheet.cell(1, index + 1).value(header).style({ bold: true });
+                sheet
+                    .cell(1, index + 1)
+                    .value(header)
+                    .style({ bold: true });
             });
             data.forEach((project, index) => {
                 const row = index + 2;
@@ -1185,16 +1368,21 @@ let AssetsProjectsService = class AssetsProjectsService {
                 sheet.cell(row, 2).value(project.project_code ?? '--');
                 sheet.cell(row, 3).value(project.project_name ?? '--');
                 sheet.cell(row, 4).value(project.asset_count);
-                sheet.cell(row, 5).value(project.created_at ? new Date(project.created_at).toLocaleDateString() : '--');
+                sheet
+                    .cell(row, 5)
+                    .value(project.created_at
+                    ? new Date(project.created_at).toLocaleDateString()
+                    : '--');
                 sheet.cell(row, 6).value(project.is_active ? 'Active' : 'Inactive');
             });
             headers.forEach((_, i) => {
                 sheet.column(i + 1).width(headers[i].length + 10);
             });
+            (0, excel_export_formatting_1.formatExcelTable)(sheet);
             return await workbook.outputAsync();
         }
         catch (error) {
-            console.error("exportProjectsToExcel ERROR:", error);
+            console.error('exportProjectsToExcel ERROR:', error);
             throw error;
         }
     }
@@ -1228,11 +1416,16 @@ let AssetsProjectsService = class AssetsProjectsService {
         if (dto.isSelectAll !== true) {
             return selectedIds;
         }
-        const intColumns = ["project_id", "created_by", "department_id", "is_active"];
+        const intColumns = [
+            'project_id',
+            'created_by',
+            'department_id',
+            'is_active',
+        ];
         const qb = this.assetsProjectRepo
-            .createQueryBuilder("project")
-            .select(["project.project_id"])
-            .where("project.is_deleted = :deleted", { deleted: 0 });
+            .createQueryBuilder('project')
+            .select(['project.project_id'])
+            .where('project.is_deleted = :deleted', { deleted: 0 });
         const excludeIds = dto.excludeIds || [];
         if (excludeIds.length > 0) {
             qb.andWhere('project.project_id NOT IN (:...excludeIds)', { excludeIds });
@@ -1240,7 +1433,7 @@ let AssetsProjectsService = class AssetsProjectsService {
         searchArray.forEach((s, i) => {
             if (!s.values?.length)
                 return;
-            const value = s.values.join(" ");
+            const value = s.values.join(' ');
             qb.andWhere(`(
           project.project_name ILIKE :s${i} OR
           project.project_code ILIKE :s${i} OR
@@ -1254,7 +1447,7 @@ let AssetsProjectsService = class AssetsProjectsService {
                 continue;
             const isInt = intColumns.includes(f.column);
             const values = f.values.map((v) => (isInt ? Number(v) : v));
-            if (f.column === "is_active") {
+            if (f.column === 'is_active') {
                 qb.andWhere(`project.is_active IN (:...activeVals)`, {
                     activeVals: values,
                 });
@@ -1277,7 +1470,7 @@ let AssetsProjectsService = class AssetsProjectsService {
         }
         if (dateBetween?.column && dateBetween?.date) {
             const [colStart, colEnd] = dateBetween.column
-                .split(",")
+                .split(',')
                 .map((c) => c.trim());
             const selectedDate = new Date(dateBetween.date);
             const start = new Date(selectedDate.setHours(0, 0, 0, 0));
@@ -1285,7 +1478,7 @@ let AssetsProjectsService = class AssetsProjectsService {
             qb.andWhere(`(project.${colStart} <= :end AND project.${colEnd} >= :start)`, { start, end });
         }
         const results = await qb.getMany();
-        return results.map(r => r.project_id);
+        return results.map((r) => r.project_id);
     }
 };
 exports.AssetsProjectsService = AssetsProjectsService;

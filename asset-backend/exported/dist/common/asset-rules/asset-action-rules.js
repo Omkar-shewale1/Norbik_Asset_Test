@@ -20,6 +20,14 @@ const hasActiveMapping = (schema) => `EXISTS (
   WHERE m.asset_stocks_unique_id = v.asset_stocks_unique_id
     AND m.is_active = 1 AND m.is_deleted = 0
 )`;
+const hasActiveDirectCustody = (schema) => `EXISTS (
+  SELECT 1 FROM ${schema}.asset_mapping m
+  WHERE m.asset_stocks_unique_id = v.asset_stocks_unique_id
+    AND m.is_active = 1 AND m.is_deleted = 0
+    AND (m.is_inherited = 0 OR m.is_inherited IS NULL)
+    AND m.target_type IN ('USER', 'DEPARTMENT', 'BRANCH', 'PROJECT')
+    AND (m.relation_type IS NULL OR m.relation_type = 'REL-001')
+)`;
 const hasOpenMaintenance = (schema) => `EXISTS (
   SELECT 1 FROM ${schema}.asset_maintenance am
   WHERE am.asset_stocks_unique_id = v.asset_stocks_unique_id
@@ -117,10 +125,10 @@ exports.ASSET_ACTION_RULES = {
             sql: isSoftwareInstalledOnHost,
             reason: 'Software is currently installed on a host computer. Its user and branch follow that device. Unlink it first, or reassign the host device.' },
         { code: 'ASSIGN_ALREADY_ASSIGNED', label: 'Already assigned',
-            sql: () => `v.asset_status_type_id = ${STATUS_IN_USE}`,
+            sql: (s) => `(v.asset_status_type_id = ${STATUS_IN_USE} AND ${hasActiveDirectCustody(s)})`,
             reason: 'Asset is already assigned. Use Reassign instead.' },
         { code: 'ASSIGN_BAD_STATE', label: 'Not in an assignable state',
-            sql: () => `v.asset_status_type_id NOT IN (${exports.STATUS_ASSIGNABLE.join(',')})`,
+            sql: (s) => `(v.asset_status_type_id NOT IN (${exports.STATUS_ASSIGNABLE.join(',')}) AND NOT (v.asset_status_type_id = ${STATUS_IN_USE} AND NOT ${hasActiveDirectCustody(s)}))`,
             reason: 'Asset is not in an assignable state.' },
         { code: 'ASSIGN_RESTRICTED_CONDITION', label: 'Working condition blocks assignment',
             sql: () => `v.working_status_type_id = ANY(ARRAY[${exports.WS_ASSIGN_BLOCKED.join(',')}])`,

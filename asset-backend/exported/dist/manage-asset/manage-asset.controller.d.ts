@@ -69,14 +69,14 @@ export declare class ManageAssetController {
         message: string;
     }>;
     getAllMaintenance(dto: ListViewDto, req: any): Promise<any>;
-    getSingleMaintenance(maintenance_id: number): Promise<any>;
+    getSingleMaintenance(maintenance_id: number, req: any): Promise<any>;
     updateMaintenance(body: any, req: any): Promise<any>;
     updateMaintenanceStatus(body: {
         maintenance_id: number;
         status_id: number;
     }, req: any): Promise<any>;
     getAllScrap(dto: ListViewDto, req: any): Promise<any>;
-    getSingleScrap(scrap_id: number): Promise<any>;
+    getSingleScrap(scrap_id: number, req: any): Promise<any>;
     updateScrap(body: any & {
         scrap_id: number;
     }, req: any, files: {

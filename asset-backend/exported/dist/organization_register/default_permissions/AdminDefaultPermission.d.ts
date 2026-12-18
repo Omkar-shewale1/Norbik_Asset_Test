@@ -100,20 +100,6 @@ export declare const adminDefaultPermission: ({
     module: number;
     submodule: number;
     actions: {
-        VIEW: boolean;
-        EDIT: boolean;
-        DELETE: boolean;
-        TOGGLE: boolean;
-        ADD?: undefined;
-        EXPORT?: undefined;
-        ASSIGN?: undefined;
-        IMPORT?: undefined;
-        PRINT?: undefined;
-    };
-} | {
-    module: number;
-    submodule: number;
-    actions: {
         PRINT: boolean;
         VIEW?: undefined;
         ADD?: undefined;
@@ -123,20 +109,6 @@ export declare const adminDefaultPermission: ({
         DELETE?: undefined;
         TOGGLE?: undefined;
         IMPORT?: undefined;
-    };
-} | {
-    module: number;
-    submodule: number;
-    actions: {
-        ADD: boolean;
-        VIEW: boolean;
-        EDIT: boolean;
-        EXPORT?: undefined;
-        ASSIGN?: undefined;
-        DELETE?: undefined;
-        TOGGLE?: undefined;
-        IMPORT?: undefined;
-        PRINT?: undefined;
     };
 } | {
     module: number;

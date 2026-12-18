@@ -3,5 +3,13 @@
     "x-nextjs-stale-time": "300",
     "x-nextjs-prerender": "1",
     "x-next-cache-tags": "_N_T_/layout,_N_T_/(modules)/layout,_N_T_/(modules)/location-transfer/layout,_N_T_/(modules)/location-transfer/page,_N_T_/location-transfer"
+  },
+  "routeCache": {
+    "key": "/route-cache/APP_PAGE/b7d99715b20cce3c182ab7d28f4310e7e3b3d576c37cfb884a484b82e47b178a/$/location-transfer",
+    "owner": {
+      "kind": "APP_PAGE",
+      "sourceRoute": "/(modules)/location-transfer/page"
+    },
+    "isFallback": false
   }
 }

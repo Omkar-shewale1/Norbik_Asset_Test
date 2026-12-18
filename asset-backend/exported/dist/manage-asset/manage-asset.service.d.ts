@@ -47,6 +47,7 @@ export declare class ManageAssetService {
     constructor(mailConfigService: MailConfigService, mailService: MailService, dataSource: DataSource, redisService: RedisService, assetEventsService: AssetEventsService, notificationHelper: NotificationHelper, userRepository: Repository<User>, assetDatumRepo: Repository<AssetDatum>, stockRepo: Repository<Stock>, assetStockSerials: Repository<AssetStockSerials>, assetMappingRepo: Repository<AssetMappingRepository>, assetMaintenanceRepo: Repository<AssetMaintenance>, assetScrapRepo: Repository<AssetScrap>, locationTransfer: Repository<LocationTransfer>, assetWorkingStatusRepo: Repository<AssetWorkingStatus>, assetProcurementItemRepo: Repository<AssetProcurementItem>, assetProcurementRepo: Repository<AssetProcurement>, requestContext: RequestContextService, stockSummaryRefresh: StockSummaryRefreshService, depViewService: DepreciationViewService, stocksService: StocksService, assetRelationshipHookService: AssetRelationshipHookService);
     private refreshStockSummaryFromContext;
     getUserByPublicID(public_user_id: number): Promise<number>;
+    private isRecordInBranch;
     private generateMaintenanceRefId;
     scheduleMaintenanceByAssetId(assetStockIds: number[], schema: any, userId: number, isSelectAll?: boolean, filters?: any, branchIds?: number[], excludeIds?: number[], expectedCount?: number): Promise<{
         success: boolean;
@@ -72,13 +73,13 @@ export declare class ManageAssetService {
     }>;
     invalidateSerials(schema: string): Promise<void>;
     private sendMaintenanceNotificationsAsync;
-    getAllMaintenance(dto: ListViewDto): Promise<any>;
-    getSingleMaintenance(maintenance_id: number): Promise<any>;
-    updateMaintenance(payload: any, schema: any): Promise<any>;
+    getAllMaintenance(dto: ListViewDto, branchIds?: number[]): Promise<any>;
+    getSingleMaintenance(maintenance_id: number, branchIds?: number[]): Promise<any>;
+    updateMaintenance(payload: any, schema: any, branchIds?: number[]): Promise<any>;
     updateMaintenanceStatus(payload: {
         maintenance_id: number;
         status_id: number;
-    }, schema: any): Promise<any>;
+    }, schema: any, branchIds?: number[]): Promise<any>;
     private generateScrapRefId;
     markAssetsForScrapByMappingId(stockIds: number[], userId: number, schema: any, isSelectAll?: boolean, filters?: any, branchIds?: number[], excludeIds?: number[], expectedCount?: number): Promise<{
         success: boolean;
@@ -108,20 +109,20 @@ export declare class ManageAssetService {
         success: boolean;
         message: string;
     }>;
-    getAllScrap(dto: ListViewDto): Promise<any>;
-    getSingleScrap(scrap_id: number): Promise<any>;
+    getAllScrap(dto: ListViewDto, branchIds?: number[]): Promise<any>;
+    getSingleScrap(scrap_id: number, branchIds?: number[]): Promise<any>;
     updateScrap(payload: any & {
         scrap_ids: number[];
-    }, schema: any): Promise<any>;
+    }, schema: any, branchIds?: number[]): Promise<any>;
     private sendScrapNotificationsAsync;
     updateScrapStatus(payload: {
         scrap_id: number;
         status_id: number;
         schema?: any;
         login_user_id?: any;
-    }): Promise<any>;
+    }, branchIds?: number[]): Promise<any>;
     markOverdueMaintenance(schema: any): Promise<any>;
-    manageAssetsSidebarCount(branchIds?: number[]): Promise<any>;
-    exportMaintenanceToExcel(dto: any): Promise<Buffer>;
-    exportScrapToExcel(dto: any): Promise<Buffer>;
+    manageAssetsSidebarCount(branchIds?: number[], schema?: string, loginUserId?: number | string): Promise<any>;
+    exportMaintenanceToExcel(dto: any, branchIds?: number[]): Promise<Buffer>;
+    exportScrapToExcel(dto: any, branchIds?: number[]): Promise<Buffer>;
 }

@@ -487,7 +487,7 @@ export declare class BudgetPlanService {
         status: HttpStatus;
         message: string;
         data: {
-            revision_type: "REALLOCATION" | "INCREASED" | "REDUCED";
+            revision_type: "INCREASED" | "REDUCED" | "REALLOCATION";
             next_version_label: string;
             total_before: number;
             total_after: number;

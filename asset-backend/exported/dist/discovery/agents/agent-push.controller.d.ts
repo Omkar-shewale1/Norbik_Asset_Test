@@ -16,7 +16,7 @@ export declare class AgentPushController {
     } | {
         status: boolean;
         message: string;
-        error: any;
+        error: string;
         pushes: any[];
     }>;
     candidates(search?: string): Promise<{
@@ -45,7 +45,7 @@ export declare class AgentPushController {
     } | {
         status: boolean;
         message: string;
-        error: any;
+        error: string;
         devices: any[];
         adComputers: any[];
     }>;
@@ -57,7 +57,7 @@ export declare class AgentPushController {
     } | {
         status: boolean;
         message: string;
-        error: any;
+        error: string;
         packages: any[];
     }>;
     request(body: PushRequestInput, req: Request): Promise<{

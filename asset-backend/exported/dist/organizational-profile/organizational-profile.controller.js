@@ -14,9 +14,11 @@ var __param = (this && this.__param) || function (paramIndex, decorator) {
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.OrganizationalProfileController = void 0;
 const public_decorator_1 = require("../auth/public.decorator");
+const internal_api_key_guard_1 = require("../auth/internal-api-key.guard");
+const require_permission_decorator_1 = require("../auth/require-permission.decorator");
 const common_1 = require("@nestjs/common");
-const crypto_utils_1 = require("../common/encryption_decryption/crypto-utils");
 const cookie_config_1 = require("../common/config/cookie.config");
+const crypto_utils_1 = require("../common/encryption_decryption/crypto-utils");
 const api_key_guard_1 = require("../auth/api-key.guard");
 const jwt_auth_guard_1 = require("../auth/jwt-auth.guard");
 const delete_degination_dto_1 = require("./dto/delete-degination-dto");
@@ -26,14 +28,17 @@ const designation_dto_1 = require("./dto/designation.dto");
 const update_dept_dto_1 = require("./dto/update-dept.dto");
 const organizational_profile_service_1 = require("./organizational-profile.service");
 const platform_express_1 = require("@nestjs/platform-express");
-const fs_1 = require("fs");
-const multer_1 = require("multer");
-const path_1 = require("path");
+const tenant_file_interceptor_1 = require("../common/upload/tenant-file.interceptor");
+const tenant_uploads_1 = require("../common/upload/tenant-uploads");
+const ORG_LOGO_MAX_BYTES = 5 * 1024 * 1024;
+const USER_PROFILE_IMAGE_MAX_BYTES = 5 * 1024 * 1024;
+const IMAGE_EXTENSIONS = ['png', 'jpg', 'webp', 'gif', 'svg'];
 const list_view_dto_1 = require("../common/listviewDTO/list-view.dto");
 const restriction_ui_util_1 = require("../common/restriction/restriction-ui-util");
 const tendant_and_schema_helper_1 = require("../common/utils/tendant_and_schema.helper");
 const create_organizational_profile_dto_1 = require("./dto/create-organizational-profile.dto");
 const notificaiton_dto_1 = require("./dtos/notificaiton.dto");
+const safe_error_message_1 = require("../common/errors/safe-error-message");
 let OrganizationalProfileController = class OrganizationalProfileController {
     constructor(organizationService) {
         this.organizationService = organizationService;
@@ -60,7 +65,7 @@ let OrganizationalProfileController = class OrganizationalProfileController {
         catch (error) {
             return res.status(error.status || 500).json({
                 statusCode: error.status || 500,
-                message: error.message || 'Internal server error.',
+                message: (0, safe_error_message_1.safeErrorMessage)(error, 'Internal server error.'),
             });
         }
     }
@@ -74,7 +79,7 @@ let OrganizationalProfileController = class OrganizationalProfileController {
         catch (error) {
             return res.status(error.status || 500).json({
                 statusCode: error.status || 500,
-                message: error.message || 'Internal server error.',
+                message: (0, safe_error_message_1.safeErrorMessage)(error, 'Internal server error.'),
             });
         }
     }
@@ -88,7 +93,7 @@ let OrganizationalProfileController = class OrganizationalProfileController {
         catch (error) {
             return res.status(error.status || 500).json({
                 statusCode: error.status || 500,
-                message: error.message || 'Internal server error.',
+                message: (0, safe_error_message_1.safeErrorMessage)(error, 'Internal server error.'),
             });
         }
     }
@@ -102,7 +107,7 @@ let OrganizationalProfileController = class OrganizationalProfileController {
         catch (error) {
             return res.status(error.status || 500).json({
                 statusCode: error.status || 500,
-                message: error.message || 'Internal server error.',
+                message: (0, safe_error_message_1.safeErrorMessage)(error, 'Internal server error.'),
             });
         }
     }
@@ -114,7 +119,7 @@ let OrganizationalProfileController = class OrganizationalProfileController {
         catch (error) {
             return res.status(error.status || 500).json({
                 statusCode: error.status || 500,
-                message: error.message || 'Internal server error.',
+                message: (0, safe_error_message_1.safeErrorMessage)(error, 'Internal server error.'),
             });
         }
     }
@@ -126,7 +131,7 @@ let OrganizationalProfileController = class OrganizationalProfileController {
         catch (error) {
             return res.status(error.status || 500).json({
                 statusCode: error.status || 500,
-                message: error.message || 'Internal server error.',
+                message: (0, safe_error_message_1.safeErrorMessage)(error, 'Internal server error.'),
             });
         }
     }
@@ -138,7 +143,7 @@ let OrganizationalProfileController = class OrganizationalProfileController {
         catch (error) {
             return res.status(error.status || 500).json({
                 statusCode: error.status || 500,
-                message: error.message || 'Internal server error.',
+                message: (0, safe_error_message_1.safeErrorMessage)(error, 'Internal server error.'),
             });
         }
     }
@@ -153,7 +158,7 @@ let OrganizationalProfileController = class OrganizationalProfileController {
         catch (error) {
             return res.status(error.status || 500).json({
                 statusCode: error.status || 500,
-                message: error.message || 'Internal server error.',
+                message: (0, safe_error_message_1.safeErrorMessage)(error, 'Internal server error.'),
             });
         }
     }
@@ -202,7 +207,8 @@ let OrganizationalProfileController = class OrganizationalProfileController {
     }
     async fetchOrganizationDeparments(searchQuery = '', req, res) {
         try {
-            const result = await this.organizationService.fetchOrganizationDeparments(searchQuery);
+            const branchIds = JSON.parse(req.cookies?.branch_access || '[]').map(Number);
+            const result = await this.organizationService.fetchOrganizationDeparments(searchQuery, branchIds);
             return res.status(200).json({
                 result,
             });
@@ -210,7 +216,7 @@ let OrganizationalProfileController = class OrganizationalProfileController {
         catch (error) {
             return res.status(error.status || 500).json({
                 statusCode: error.status || 500,
-                message: error.message || 'Internal server error.',
+                message: (0, safe_error_message_1.safeErrorMessage)(error, 'Internal server error.'),
             });
         }
     }
@@ -222,7 +228,7 @@ let OrganizationalProfileController = class OrganizationalProfileController {
         catch (error) {
             return res.status(error.status || 500).json({
                 statusCode: error.status || 500,
-                message: error.message || 'Internal server error.',
+                message: (0, safe_error_message_1.safeErrorMessage)(error, 'Internal server error.'),
             });
         }
     }
@@ -258,7 +264,7 @@ let OrganizationalProfileController = class OrganizationalProfileController {
         catch (error) {
             return res.status(error.status || 500).json({
                 statusCode: error.status || 500,
-                message: error.message || 'Internal server error.',
+                message: (0, safe_error_message_1.safeErrorMessage)(error, 'Internal server error.'),
             });
         }
     }
@@ -266,39 +272,29 @@ let OrganizationalProfileController = class OrganizationalProfileController {
         console.log('payload1', payload);
         let logoPath = null;
         if (logoFile) {
-            logoPath = `/uploads/${logoFile.filename}`;
+            logoPath = logoFile.storedPath ?? null;
+            if (!payload.is_new_image_uploaded && logoPath) {
+                await (0, tenant_uploads_1.deleteStoredFile)(logoPath, {
+                    orgId: (0, tenant_uploads_1.getVerifiedOrgId)(req),
+                });
+                logoPath = null;
+            }
         }
         else if (payload.logoPreviewBase64 &&
             payload.logoPreviewBase64?.startsWith('data:image')) {
             const matches = payload.logoPreviewBase64.match(/^data:image\/(\w+);base64,(.+)$/);
             if (matches) {
-                const ext = matches[1];
-                const base64Data = matches[2];
-                const orgId = req.cookies?.organization_id
-                    ? parseInt((0, crypto_utils_1.decrypt)(req.cookies.organization_id))
-                    : 'unknown';
-                const filename = `org-${orgId}-${Date.now()}.${ext}`;
-                const uploadDir = (0, path_1.join)(process.cwd(), 'uploads');
-                if (!(0, fs_1.existsSync)(uploadDir)) {
-                    (0, fs_1.mkdirSync)(uploadDir, { recursive: true });
-                }
-                const filePath = (0, path_1.join)(uploadDir, filename);
-                (0, fs_1.writeFileSync)(filePath, Buffer.from(base64Data, 'base64'));
-                logoPath = `/uploads/${filename}`;
-                if (payload.is_new_image_uploaded && logoPath) {
+                if (payload.is_new_image_uploaded) {
+                    const saved = await (0, tenant_uploads_1.saveTenantBuffer)(Buffer.from(matches[2], 'base64'), {
+                        orgId: (0, tenant_uploads_1.getVerifiedOrgId)(req),
+                        prefix: 'logo',
+                        allowedExtensions: ['png', 'jpg', 'svg'],
+                        maxBytes: ORG_LOGO_MAX_BYTES,
+                    });
+                    logoPath = saved.storedPath;
                     payload.logo = logoPath;
                 }
                 else {
-                    if (logoPath) {
-                        try {
-                            const fileToDelete = (0, path_1.join)(process.cwd(), logoPath);
-                            (0, fs_1.unlinkSync)(fileToDelete);
-                            console.log(`Unused logo deleted: ${fileToDelete}`);
-                        }
-                        catch (err) {
-                            console.error('Failed to delete unused logo:', err);
-                        }
-                    }
                     delete payload.logo;
                 }
             }
@@ -410,14 +406,17 @@ let OrganizationalProfileController = class OrganizationalProfileController {
         console.log('branchIds', branchIds);
         return this.organizationService.getCounts(branchIds, schema, register_login_user_id);
     }
-    async getDashboardCounts() {
-        return this.organizationService.getDashboardCounts();
+    async getDashboardCounts(req) {
+        const branchIds = JSON.parse(req.cookies?.branch_access || '[]').map(Number);
+        return this.organizationService.getDashboardCounts(branchIds);
     }
-    async fetchDepartmentWiseCounts() {
-        return this.organizationService.getDepartmentWiseAssetCounts();
+    async fetchDepartmentWiseCounts(req) {
+        const branchIds = JSON.parse(req.cookies?.branch_access || '[]').map(Number);
+        return this.organizationService.getDepartmentWiseAssetCounts(branchIds);
     }
-    async fetchStatusWiseCounts() {
-        return this.organizationService.getStatusWiseAssetCounts();
+    async fetchStatusWiseCounts(req) {
+        const branchIds = JSON.parse(req.cookies?.branch_access || '[]').map(Number);
+        return this.organizationService.getStatusWiseAssetCounts(branchIds);
     }
     async fetchSingleVendorsData(body, res) {
         const vendorId = Number(body.vendor_id);
@@ -439,7 +438,7 @@ let OrganizationalProfileController = class OrganizationalProfileController {
         catch (error) {
             return res.status(error.status || 500).json({
                 statusCode: error.status || 500,
-                message: error.message || 'Internal server error.',
+                message: (0, safe_error_message_1.safeErrorMessage)(error, 'Internal server error.'),
             });
         }
     }
@@ -457,7 +456,7 @@ let OrganizationalProfileController = class OrganizationalProfileController {
             return {
                 success: false,
                 message: 'An error occurred while fetching vendors',
-                error: error.message,
+                error: (0, safe_error_message_1.safeErrorMessage)(error),
             };
         }
     }
@@ -469,7 +468,7 @@ let OrganizationalProfileController = class OrganizationalProfileController {
         catch (error) {
             return res.status(error.status || 500).json({
                 statusCode: error.status || 500,
-                message: error.message || 'Internal server error.',
+                message: (0, safe_error_message_1.safeErrorMessage)(error, 'Internal server error.'),
             });
         }
     }
@@ -519,7 +518,7 @@ let OrganizationalProfileController = class OrganizationalProfileController {
         catch (error) {
             return res.status(error.status || common_1.HttpStatus.INTERNAL_SERVER_ERROR).json({
                 status: error.status || common_1.HttpStatus.INTERNAL_SERVER_ERROR,
-                message: error.message,
+                message: (0, safe_error_message_1.safeErrorMessage)(error),
             });
         }
     }
@@ -557,7 +556,7 @@ let OrganizationalProfileController = class OrganizationalProfileController {
             return res.status(common_1.HttpStatus.INTERNAL_SERVER_ERROR).json({
                 status: 'error',
                 message: 'Failed to activate vendors',
-                error: error.message || error,
+                error: (0, safe_error_message_1.safeErrorMessage)(error),
             });
         }
     }
@@ -586,7 +585,7 @@ let OrganizationalProfileController = class OrganizationalProfileController {
             return res.status(common_1.HttpStatus.INTERNAL_SERVER_ERROR).json({
                 status: 'error',
                 message: 'Failed to deactivate vendors',
-                error: error.message || error,
+                error: (0, safe_error_message_1.safeErrorMessage)(error),
             });
         }
     }
@@ -615,7 +614,7 @@ let OrganizationalProfileController = class OrganizationalProfileController {
         const dateStamp = new Date().toISOString().slice(0, 10).replace(/-/g, '');
         res.set({
             'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-            'Content-Disposition': `attachment; filename=organization-vendors-${dateStamp}.xlsx`,
+            'Content-Disposition': `attachment; filename=vendors-export-file-${dateStamp}.xlsx`,
         });
         res.end(buffer);
     }
@@ -646,6 +645,8 @@ let OrganizationalProfileController = class OrganizationalProfileController {
                     message: 'user_id is required. Please provide user_id in request.',
                 };
             }
+            const { branchIds, register_login_user_id } = (0, tendant_and_schema_helper_1.getOrganizationMetadata)(req);
+            await this.organizationService.assertUsersWithinBranchScope([Number(user_id)], branchIds, register_login_user_id ? Number(register_login_user_id) : null);
             const result = await this.organizationService.getAllLoginUserMyAssetData(dto, user_id);
             return result;
         }
@@ -654,11 +655,11 @@ let OrganizationalProfileController = class OrganizationalProfileController {
             return {
                 success: false,
                 message: 'An error occurred while fetching user assets',
-                error: error.message,
+                error: (0, safe_error_message_1.safeErrorMessage)(error),
             };
         }
     }
-    async exportMyAssetsToExcel(res, dto) {
+    async exportMyAssetsToExcel(res, dto, req) {
         try {
             let user_id = dto.user_id;
             if (typeof user_id === 'string') {
@@ -670,6 +671,8 @@ let OrganizationalProfileController = class OrganizationalProfileController {
                     message: 'user_id is required.',
                 });
             }
+            const { branchIds, register_login_user_id } = (0, tendant_and_schema_helper_1.getOrganizationMetadata)(req);
+            await this.organizationService.assertUsersWithinBranchScope([Number(user_id)], branchIds, register_login_user_id ? Number(register_login_user_id) : null);
             const buffer = await this.organizationService.exportFilteredExcelForMyAssets(dto, user_id);
             const dateStamp = new Date().toISOString().slice(0, 10).replace(/-/g, '');
             res.set({
@@ -683,7 +686,7 @@ let OrganizationalProfileController = class OrganizationalProfileController {
             return res.status(common_1.HttpStatus.INTERNAL_SERVER_ERROR).json({
                 success: false,
                 message: 'An error occurred while exporting user assets',
-                error: error.message,
+                error: (0, safe_error_message_1.safeErrorMessage)(error),
             });
         }
     }
@@ -921,7 +924,7 @@ let OrganizationalProfileController = class OrganizationalProfileController {
             console.error('❌ Error fetching feature restriction:', error);
             return res.status(common_1.HttpStatus.INTERNAL_SERVER_ERROR).json({
                 success: false,
-                message: error.message || 'Failed to fetch feature restriction',
+                message: (0, safe_error_message_1.safeErrorMessage)(error, 'Failed to fetch feature restriction'),
             });
         }
     }
@@ -944,8 +947,123 @@ let OrganizationalProfileController = class OrganizationalProfileController {
         catch (error) {
             return res.status(error.status || 500).json({
                 success: false,
-                message: error.message,
+                message: (0, safe_error_message_1.safeErrorMessage)(error),
             });
+        }
+    }
+    async getBillingOrgLimitationsFromSession(req, res) {
+        try {
+            const orgId = Number(req.authContext?.organizationId ??
+                (req.cookies?.organization_id
+                    ? (0, crypto_utils_1.decrypt)(req.cookies.organization_id)
+                    : 0));
+            const userId = Number(req.authContext?.systemUserId ??
+                (req.cookies?.system_user_id
+                    ? (0, crypto_utils_1.decrypt)(req.cookies.system_user_id)
+                    : 0));
+            if (!orgId || !userId) {
+                return res.status(common_1.HttpStatus.UNAUTHORIZED).json({
+                    success: false,
+                    message: 'Authenticated organization or user context missing',
+                });
+            }
+            const data = await this.organizationService.getBillingOrgLimitationsFromSession(orgId, userId);
+            return res.status(common_1.HttpStatus.OK).json(data);
+        }
+        catch (error) {
+            const status = error.response?.status || error.status || common_1.HttpStatus.INTERNAL_SERVER_ERROR;
+            const payload = error.response?.data || {
+                success: false,
+                message: (0, safe_error_message_1.safeErrorMessage)(error, 'Failed to fetch organization limitations'),
+            };
+            return res.status(status).json(payload);
+        }
+    }
+    async checkBillingRestrictionByFeatureFromSession(req, body, res) {
+        try {
+            const orgId = Number(req.authContext?.organizationId ??
+                (req.cookies?.organization_id
+                    ? (0, crypto_utils_1.decrypt)(req.cookies.organization_id)
+                    : 0));
+            const featureId = Number(body?.featureId);
+            if (!orgId) {
+                return res.status(common_1.HttpStatus.UNAUTHORIZED).json({
+                    success: false,
+                    message: 'Authenticated organization context missing',
+                });
+            }
+            if (!featureId) {
+                return res.status(common_1.HttpStatus.BAD_REQUEST).json({
+                    success: false,
+                    message: 'featureId is required',
+                });
+            }
+            const data = await this.organizationService.checkBillingRestrictionByFeatureFromSession(orgId, featureId);
+            return res.status(common_1.HttpStatus.OK).json(data);
+        }
+        catch (error) {
+            const status = error.response?.status || error.status || common_1.HttpStatus.INTERNAL_SERVER_ERROR;
+            const payload = error.response?.data || {
+                success: false,
+                message: (0, safe_error_message_1.safeErrorMessage)(error, 'Failed to fetch feature restriction'),
+            };
+            return res.status(status).json(payload);
+        }
+    }
+    async getBillingOrgSubscriptionDetailsFromSession(req, res) {
+        try {
+            const orgId = Number(req.authContext?.organizationId ??
+                (req.cookies?.organization_id
+                    ? (0, crypto_utils_1.decrypt)(req.cookies.organization_id)
+                    : 0));
+            const userId = Number(req.authContext?.systemUserId ??
+                (req.cookies?.system_user_id
+                    ? (0, crypto_utils_1.decrypt)(req.cookies.system_user_id)
+                    : 0));
+            if (!orgId || !userId) {
+                return res.status(common_1.HttpStatus.UNAUTHORIZED).json({
+                    success: false,
+                    message: 'Authenticated organization or user context missing',
+                });
+            }
+            const data = await this.organizationService.getBillingOrgSubscriptionDetailsFromSession(orgId, userId);
+            return res.status(common_1.HttpStatus.OK).json(data);
+        }
+        catch (error) {
+            const status = error.response?.status || error.status || common_1.HttpStatus.INTERNAL_SERVER_ERROR;
+            const payload = error.response?.data || {
+                success: false,
+                message: (0, safe_error_message_1.safeErrorMessage)(error, 'Failed to fetch subscription details'),
+            };
+            return res.status(status).json(payload);
+        }
+    }
+    async getBillingAssetRestrictionsFromSession(req, res) {
+        try {
+            const orgId = Number(req.authContext?.organizationId ??
+                (req.cookies?.organization_id
+                    ? (0, crypto_utils_1.decrypt)(req.cookies.organization_id)
+                    : 0));
+            const userId = Number(req.authContext?.systemUserId ??
+                (req.cookies?.system_user_id
+                    ? (0, crypto_utils_1.decrypt)(req.cookies.system_user_id)
+                    : 0));
+            if (!orgId || !userId) {
+                return res.status(common_1.HttpStatus.UNAUTHORIZED).json({
+                    success: false,
+                    message: 'Authenticated organization or user context missing',
+                });
+            }
+            const data = await this.organizationService.getBillingAssetRestrictionsFromSession(orgId, userId);
+            return res.status(common_1.HttpStatus.OK).json(data);
+        }
+        catch (error) {
+            const status = error.response?.status || error.status || common_1.HttpStatus.INTERNAL_SERVER_ERROR;
+            const payload = error.response?.data || {
+                success: false,
+                message: (0, safe_error_message_1.safeErrorMessage)(error, 'Failed to fetch organization restrictions'),
+            };
+            return res.status(status).json(payload);
         }
     }
     async getAllOrgBranches(dto, req) {
@@ -962,7 +1080,7 @@ let OrganizationalProfileController = class OrganizationalProfileController {
             return {
                 success: false,
                 message: 'An error occurred while fetching branches',
-                error: error.message,
+                error: (0, safe_error_message_1.safeErrorMessage)(error),
             };
         }
     }
@@ -976,6 +1094,8 @@ let OrganizationalProfileController = class OrganizationalProfileController {
             throw new common_1.BadRequestException('Invalid organization ID');
         if (!body.branch_id)
             throw new common_1.BadRequestException('Branch ID is required');
+        const scopedBranchIds = JSON.parse(req.cookies?.branch_access || '[]').map(Number);
+        this.organizationService.assertBranchesWithinScope([Number(body.branch_id)], scopedBranchIds);
         const branch = await this.organizationService.updateBranch1(Number(body.branch_id), body, organization_Id, +system_user_id, req);
         return {
             statusCode: common_1.HttpStatus.OK,
@@ -993,6 +1113,8 @@ let OrganizationalProfileController = class OrganizationalProfileController {
                 data: null,
             };
         }
+        const scopedBranchIds = JSON.parse(req.cookies?.branch_access || '[]').map(Number);
+        this.organizationService.assertBranchesWithinScope([Number(branchId)], scopedBranchIds);
         const branch = await this.organizationService.getBranchById(branchId, req);
         if (!branch) {
             return {
@@ -1027,6 +1149,8 @@ let OrganizationalProfileController = class OrganizationalProfileController {
                 branchIds = Array.isArray(body.branch_id)
                     ? body.branch_id
                     : [body.branch_id];
+                const { branchIds: scopedBranchIds } = (0, tendant_and_schema_helper_1.getOrganizationMetadata)(req);
+                this.organizationService.assertBranchesWithinScope(branchIds.map(Number), scopedBranchIds);
             }
             const result = await this.organizationService.deleteBranchById(branchIds, Number(organizationId), req);
             return res.status(common_1.HttpStatus.OK).json(result);
@@ -1035,7 +1159,7 @@ let OrganizationalProfileController = class OrganizationalProfileController {
             console.error('❌ Error deleting branch:', error);
             return res.status(common_1.HttpStatus.INTERNAL_SERVER_ERROR).json({
                 success: false,
-                message: error.message || 'Failed to delete branch',
+                message: (0, safe_error_message_1.safeErrorMessage)(error, 'Failed to delete branch'),
             });
         }
     }
@@ -1065,7 +1189,7 @@ let OrganizationalProfileController = class OrganizationalProfileController {
             return res.status(common_1.HttpStatus.INTERNAL_SERVER_ERROR).json({
                 status: 'error',
                 message: 'Failed to activate branches',
-                error: error.message || error,
+                error: (0, safe_error_message_1.safeErrorMessage)(error),
             });
         }
     }
@@ -1095,7 +1219,7 @@ let OrganizationalProfileController = class OrganizationalProfileController {
             return res.status(common_1.HttpStatus.INTERNAL_SERVER_ERROR).json({
                 status: 'error',
                 message: 'Failed to deactivate branches',
-                error: error.message || error,
+                error: (0, safe_error_message_1.safeErrorMessage)(error),
             });
         }
     }
@@ -1129,8 +1253,6 @@ let OrganizationalProfileController = class OrganizationalProfileController {
             const result = await this.organizationService.bulkImportBranches(dtos, +orgId, +decrypted_system_user_id);
             console.log('POINT:1', result);
             res.cookie('branch_access', JSON.stringify(result.data.branch_access), (0, cookie_config_1.authCookieOptions)());
-            console.log('POINT:2');
-            console.log('🍪 GET:', req.cookies.branch_access);
             return result;
         }
         catch (error) {
@@ -1138,7 +1260,7 @@ let OrganizationalProfileController = class OrganizationalProfileController {
             return {
                 statusCode: 500,
                 message: 'Internal Server Error during branch import',
-                error: error.message,
+                error: (0, safe_error_message_1.safeErrorMessage)(error),
             };
         }
     }
@@ -1154,8 +1276,9 @@ let OrganizationalProfileController = class OrganizationalProfileController {
             res.status(500).send('Failed to generate Excel template');
         }
     }
-    async exportOrganizationBranches(res, dto) {
-        const buffer = await this.organizationService.exportOrganizationBranchesExcel(dto);
+    async exportOrganizationBranches(res, dto, req) {
+        const branchIds = JSON.parse(req.cookies?.branch_access || '[]').map(Number);
+        const buffer = await this.organizationService.exportOrganizationBranchesExcel(dto, branchIds);
         const dateStamp = new Date().toISOString().slice(0, 10).replace(/-/g, '');
         res.set({
             'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
@@ -1177,7 +1300,7 @@ let OrganizationalProfileController = class OrganizationalProfileController {
             return {
                 status: false,
                 message: 'Failed to fetch branches',
-                error: error.message || error,
+                error: (0, safe_error_message_1.safeErrorMessage)(error),
             };
         }
     }
@@ -1218,7 +1341,6 @@ let OrganizationalProfileController = class OrganizationalProfileController {
                 let currentAccess = [];
                 try {
                     const raw = req.cookies.branch_access;
-                    console.log('raw branch_access cookie:', raw);
                     if (raw) {
                         const parsed = typeof raw === 'string' ? JSON.parse(raw) : raw;
                         currentAccess = Array.isArray(parsed) ? parsed : [];
@@ -1231,7 +1353,6 @@ let OrganizationalProfileController = class OrganizationalProfileController {
                     currentAccess.push(branch.branch_id);
                 }
                 res.cookie('branch_access', JSON.stringify(currentAccess), (0, cookie_config_1.authCookieOptions)());
-                console.log('✅ branch_access cookie updated:', currentAccess);
             }
             return res.status(common_1.HttpStatus.CREATED).json({
                 statusCode: common_1.HttpStatus.CREATED,
@@ -1247,7 +1368,7 @@ let OrganizationalProfileController = class OrganizationalProfileController {
                 const response = error.getResponse();
                 const message = typeof response === 'string'
                     ? response
-                    : response?.message || error.message;
+                    : response?.message || (0, safe_error_message_1.safeErrorMessage)(error);
                 return res
                     .status(status)
                     .json({ statusCode: status, success: false, message });
@@ -1256,7 +1377,7 @@ let OrganizationalProfileController = class OrganizationalProfileController {
                 statusCode: common_1.HttpStatus.INTERNAL_SERVER_ERROR,
                 success: false,
                 message: 'An unexpected error occurred while creating the branch',
-                error: error?.message || error,
+                error: (0, safe_error_message_1.safeErrorMessage)(error),
             });
         }
     }
@@ -1274,33 +1395,38 @@ let OrganizationalProfileController = class OrganizationalProfileController {
             return {
                 success: false,
                 message: 'An error occurred while fetching users',
-                error: error.message,
+                error: (0, safe_error_message_1.safeErrorMessage)(error),
             };
         }
     }
-    async fetchSingleUsersData(body, res) {
+    async fetchSingleUsersData(body, res, req) {
         const { user_id } = body;
         if (!user_id) {
             return res
                 .status(400)
                 .json({ success: false, message: 'user_id is required' });
         }
+        const { branchIds, register_login_user_id } = (0, tendant_and_schema_helper_1.getOrganizationMetadata)(req);
+        await this.organizationService.assertUsersWithinBranchScope([+user_id], branchIds, register_login_user_id ? Number(register_login_user_id) : null);
         const response = await this.organizationService.fetchSingleUsersData(+user_id);
         return res.status(response.status).json(response);
     }
-    async fetchSingleUsersProfile(body, res) {
+    async fetchSingleUsersProfile(body, res, req) {
         const { user_id } = body;
         if (!user_id) {
             return res
                 .status(400)
                 .json({ success: false, message: 'user_id is required' });
         }
+        const { branchIds, register_login_user_id } = (0, tendant_and_schema_helper_1.getOrganizationMetadata)(req);
+        await this.organizationService.assertUsersWithinBranchScope([+user_id], branchIds, register_login_user_id ? Number(register_login_user_id) : null);
         const response = await this.organizationService.fetchSingleUsersProfile(+user_id);
         return res.status(response.status).json(response);
     }
-    async fetchAllUsers(branch_id, department_id) {
+    async fetchAllUsers(branch_id, department_id, req) {
         try {
-            return await this.organizationService.fetchAllUsers2(branch_id, department_id);
+            const { branchIds, register_login_user_id } = (0, tendant_and_schema_helper_1.getOrganizationMetadata)(req);
+            return await this.organizationService.fetchAllUsers2(branch_id, department_id, branchIds, register_login_user_id ? Number(register_login_user_id) : null);
         }
         catch (error) {
             return false;
@@ -1325,7 +1451,7 @@ let OrganizationalProfileController = class OrganizationalProfileController {
             return { status: 401, message: 'Unauthorized: No user ID found' };
         }
         const decrypted_system_user_id = (0, crypto_utils_1.decrypt)(system_user_id.toString());
-        const newUser = await this.organizationService.createNewUser(payload, organization_Id, +decrypted_system_user_id);
+        const newUser = await this.organizationService.createNewUser(payload, organization_Id, +decrypted_system_user_id, req?.authContext?.organizationId);
         return newUser;
     }
     reinviteUser(payload, req) {
@@ -1343,7 +1469,16 @@ let OrganizationalProfileController = class OrganizationalProfileController {
     async updateUserManagementData(payload, req, res) {
         console.log('payload', payload);
         try {
-            const updatedUser = await this.organizationService.updateUserManagementData(payload);
+            const { branchIds, register_login_user_id } = (0, tendant_and_schema_helper_1.getOrganizationMetadata)(req);
+            await this.organizationService.assertUsersWithinBranchScope([Number(payload?.userId)], branchIds, register_login_user_id ? Number(register_login_user_id) : null);
+            const targetBranches = [
+                ...(payload?.branch_id ? [Number(payload.branch_id)] : []),
+                ...(Array.isArray(payload?.branch_access)
+                    ? payload.branch_access.map(Number)
+                    : []),
+            ];
+            this.organizationService.assertBranchesWithinScope(targetBranches, branchIds);
+            const updatedUser = await this.organizationService.updateUserManagementData(payload, req?.authContext?.organizationId);
             return res.status(common_1.HttpStatus.OK).json({
                 status: common_1.HttpStatus.OK,
                 message: 'User updated successfully',
@@ -1353,7 +1488,7 @@ let OrganizationalProfileController = class OrganizationalProfileController {
         catch (error) {
             return res.status(error.status || common_1.HttpStatus.INTERNAL_SERVER_ERROR).json({
                 status: error.status || common_1.HttpStatus.INTERNAL_SERVER_ERROR,
-                message: error.message,
+                message: (0, safe_error_message_1.safeErrorMessage)(error),
             });
         }
     }
@@ -1383,7 +1518,7 @@ let OrganizationalProfileController = class OrganizationalProfileController {
             return res.status(common_1.HttpStatus.INTERNAL_SERVER_ERROR).json({
                 status: 'error',
                 message: 'Failed to activate users',
-                error: error.message || error,
+                error: (0, safe_error_message_1.safeErrorMessage)(error),
             });
         }
     }
@@ -1413,7 +1548,7 @@ let OrganizationalProfileController = class OrganizationalProfileController {
             return res.status(common_1.HttpStatus.INTERNAL_SERVER_ERROR).json({
                 status: 'error',
                 message: 'Failed to deativate users',
-                error: error.message || error,
+                error: (0, safe_error_message_1.safeErrorMessage)(error),
             });
         }
     }
@@ -1431,12 +1566,15 @@ let OrganizationalProfileController = class OrganizationalProfileController {
         }
         else {
             userIds = Array.isArray(body.userIds) ? body.userIds : [body.userIds];
+            const { branchIds, register_login_user_id } = (0, tendant_and_schema_helper_1.getOrganizationMetadata)(req);
+            await this.organizationService.assertUsersWithinBranchScope(userIds.map(Number), branchIds, register_login_user_id ? Number(register_login_user_id) : null);
         }
         const result = await this.organizationService.deleteUserManagementData(userIds, +organization_Id);
         return res.status(common_1.HttpStatus.OK).json(result);
     }
-    async exportUsersToExcel(res, dto) {
-        const buffer = await this.organizationService.exportFilteredExcelForUsers(dto);
+    async exportUsersToExcel(res, dto, req) {
+        const { branchIds, register_login_user_id } = (0, tendant_and_schema_helper_1.getOrganizationMetadata)(req);
+        const buffer = await this.organizationService.exportFilteredExcelForUsers(dto, branchIds, register_login_user_id ? Number(register_login_user_id) : null);
         const dateStamp = new Date().toISOString().slice(0, 10).replace(/-/g, '');
         res.set({
             'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
@@ -1445,7 +1583,9 @@ let OrganizationalProfileController = class OrganizationalProfileController {
         res.end(buffer);
     }
     async resetPasswordByAdmin(userId, req) {
-        await this.organizationService.assertCallerPermission(req, 'reset_password', 'You do not have permission to reset other users\' passwords.');
+        await this.organizationService.assertCallerPermission(req, 'reset_password', "You do not have permission to reset other users' passwords.");
+        const { branchIds, register_login_user_id } = (0, tendant_and_schema_helper_1.getOrganizationMetadata)(req);
+        await this.organizationService.assertUsersWithinBranchScope([Number(userId)], branchIds, register_login_user_id ? Number(register_login_user_id) : null);
         const system_user_id = req.cookies.system_user_id;
         const decrypted_system_user_id = (0, crypto_utils_1.decrypt)(system_user_id.toString());
         if (!decrypted_system_user_id) {
@@ -1454,7 +1594,9 @@ let OrganizationalProfileController = class OrganizationalProfileController {
         return await this.organizationService.sendResetPasswordEmailByAdmin(Number(userId), Number(decrypted_system_user_id));
     }
     async changeUserPasswordByAdmin(dto, req) {
-        await this.organizationService.assertCallerPermission(req, 'reset_password', 'You do not have permission to change other users\' passwords.');
+        await this.organizationService.assertCallerPermission(req, 'reset_password', "You do not have permission to change other users' passwords.");
+        const { branchIds, register_login_user_id } = (0, tendant_and_schema_helper_1.getOrganizationMetadata)(req);
+        await this.organizationService.assertUsersWithinBranchScope([Number(dto.userId)], branchIds, register_login_user_id ? Number(register_login_user_id) : null);
         const system_user_id = req.cookies.system_user_id;
         const decrypted_system_user_id = (0, crypto_utils_1.decrypt)(system_user_id.toString());
         if (!decrypted_system_user_id) {
@@ -1505,8 +1647,9 @@ let OrganizationalProfileController = class OrganizationalProfileController {
             };
         }
     }
-    async sidebarCount() {
-        return this.organizationService.manageAssetsSidebarCount();
+    async sidebarCount(req) {
+        const branchIds = JSON.parse(req.cookies?.branch_access || '[]').map(Number);
+        return this.organizationService.manageAssetsSidebarCount(branchIds);
     }
     async createNotification(dto) {
         console.log('🚀 API HIT: /create-notification');
@@ -1708,6 +1851,7 @@ __decorate([
 ], OrganizationalProfileController.prototype, "getDesignationsConfigValues", null);
 __decorate([
     (0, common_1.Post)('setDepartments'),
+    (0, require_permission_decorator_1.RequirePermission)('Organization Setting', 'ADD', 'Department'),
     (0, common_1.UseGuards)(api_key_guard_1.ApiKeyGuard, jwt_auth_guard_1.JwtAuthGuard),
     __param(0, (0, common_1.Body)()),
     __param(1, (0, common_1.Req)()),
@@ -1717,6 +1861,7 @@ __decorate([
 ], OrganizationalProfileController.prototype, "setDepartmentValues", null);
 __decorate([
     (0, common_1.Post)('editDepartment'),
+    (0, require_permission_decorator_1.RequirePermission)('Organization Setting', 'EDIT', 'Department'),
     (0, common_1.UseGuards)(api_key_guard_1.ApiKeyGuard, jwt_auth_guard_1.JwtAuthGuard),
     __param(0, (0, common_1.Query)('id')),
     __param(1, (0, common_1.Body)()),
@@ -1726,6 +1871,7 @@ __decorate([
 ], OrganizationalProfileController.prototype, "editDepartment", null);
 __decorate([
     (0, common_1.Post)('setDesignations'),
+    (0, require_permission_decorator_1.RequirePermission)('Organization Setting', 'ADD', 'Designation'),
     (0, common_1.UseGuards)(api_key_guard_1.ApiKeyGuard, jwt_auth_guard_1.JwtAuthGuard),
     __param(0, (0, common_1.Body)()),
     __metadata("design:type", Function),
@@ -1734,6 +1880,7 @@ __decorate([
 ], OrganizationalProfileController.prototype, "setDesignationsValues", null);
 __decorate([
     (0, common_1.Post)('editDesignation'),
+    (0, require_permission_decorator_1.RequirePermission)('Organization Setting', 'EDIT', 'Designation'),
     (0, common_1.UseGuards)(api_key_guard_1.ApiKeyGuard, jwt_auth_guard_1.JwtAuthGuard),
     __param(0, (0, common_1.Query)('id')),
     __param(1, (0, common_1.Body)('designation_name')),
@@ -1745,6 +1892,7 @@ __decorate([
 ], OrganizationalProfileController.prototype, "editDesignation", null);
 __decorate([
     (0, common_1.Post)('removeDepartments'),
+    (0, require_permission_decorator_1.RequirePermission)('Organization Setting', 'DELETE', 'Department'),
     (0, common_1.UseGuards)(api_key_guard_1.ApiKeyGuard, jwt_auth_guard_1.JwtAuthGuard),
     __param(0, (0, common_1.Body)()),
     __metadata("design:type", Function),
@@ -1753,6 +1901,7 @@ __decorate([
 ], OrganizationalProfileController.prototype, "removeDepartmentValues", null);
 __decorate([
     (0, common_1.Post)('removeDesignation'),
+    (0, require_permission_decorator_1.RequirePermission)('Organization Setting', 'DELETE', 'Designation'),
     (0, common_1.UseGuards)(api_key_guard_1.ApiKeyGuard, jwt_auth_guard_1.JwtAuthGuard),
     __param(0, (0, common_1.Body)()),
     __metadata("design:type", Function),
@@ -1811,19 +1960,10 @@ __decorate([
 ], OrganizationalProfileController.prototype, "getOrganizationalProfile", null);
 __decorate([
     (0, common_1.Post)('updateOrganizationalProfile'),
+    (0, require_permission_decorator_1.RequirePermission)('Organization Setting', 'EDIT', 'Profile'),
     (0, common_1.UseGuards)(api_key_guard_1.ApiKeyGuard, jwt_auth_guard_1.JwtAuthGuard),
     (0, common_1.UseInterceptors)((0, platform_express_1.FileInterceptor)('logoPreviewBase64', {
-        storage: (0, multer_1.diskStorage)({
-            destination: './uploads',
-            filename: (req, file, cb) => {
-                const orgId = req.cookies?.organization_id
-                    ? parseInt((0, crypto_utils_1.decrypt)(req.cookies.organization_id))
-                    : 'unknown';
-                const timestamp = Date.now();
-                const ext = (0, path_1.extname)(file.originalname);
-                cb(null, `org-${orgId}-${timestamp}${ext}`);
-            },
-        }),
+        storage: (0, tenant_file_interceptor_1.tempDiskStorage)(),
         fileFilter: (req, file, cb) => {
             const allowed = [
                 'image/png',
@@ -1837,8 +1977,12 @@ __decorate([
             cb(null, true);
         },
         limits: {
-            fileSize: 5 * 1024 * 1024,
+            fileSize: ORG_LOGO_MAX_BYTES,
         },
+    }), (0, tenant_file_interceptor_1.TenantFileInterceptor)({
+        prefix: 'logo',
+        allowedExtensions: ['png', 'jpg', 'svg'],
+        maxBytes: ORG_LOGO_MAX_BYTES,
     })),
     __param(0, (0, common_1.UploadedFile)()),
     __param(1, (0, common_1.Body)()),
@@ -1849,6 +1993,7 @@ __decorate([
 ], OrganizationalProfileController.prototype, "updateOrgainzationProfileValues", null);
 __decorate([
     (0, common_1.Get)('fetchCount'),
+    (0, common_1.UseGuards)(api_key_guard_1.ApiKeyGuard, jwt_auth_guard_1.JwtAuthGuard),
     __param(0, (0, common_1.Req)()),
     __metadata("design:type", Function),
     __metadata("design:paramtypes", [Object]),
@@ -1856,20 +2001,26 @@ __decorate([
 ], OrganizationalProfileController.prototype, "getCounts", null);
 __decorate([
     (0, common_1.Get)('fetchDashboardCount'),
+    (0, common_1.UseGuards)(api_key_guard_1.ApiKeyGuard, jwt_auth_guard_1.JwtAuthGuard),
+    __param(0, (0, common_1.Req)()),
     __metadata("design:type", Function),
-    __metadata("design:paramtypes", []),
+    __metadata("design:paramtypes", [Object]),
     __metadata("design:returntype", Promise)
 ], OrganizationalProfileController.prototype, "getDashboardCounts", null);
 __decorate([
     (0, common_1.Get)('fetchDepartmentWiseCounts'),
+    (0, common_1.UseGuards)(api_key_guard_1.ApiKeyGuard, jwt_auth_guard_1.JwtAuthGuard),
+    __param(0, (0, common_1.Req)()),
     __metadata("design:type", Function),
-    __metadata("design:paramtypes", []),
+    __metadata("design:paramtypes", [Object]),
     __metadata("design:returntype", Promise)
 ], OrganizationalProfileController.prototype, "fetchDepartmentWiseCounts", null);
 __decorate([
     (0, common_1.Get)('fetchStatusWiseCounts'),
+    (0, common_1.UseGuards)(api_key_guard_1.ApiKeyGuard, jwt_auth_guard_1.JwtAuthGuard),
+    __param(0, (0, common_1.Req)()),
     __metadata("design:type", Function),
-    __metadata("design:paramtypes", []),
+    __metadata("design:paramtypes", [Object]),
     __metadata("design:returntype", Promise)
 ], OrganizationalProfileController.prototype, "fetchStatusWiseCounts", null);
 __decorate([
@@ -1917,6 +2068,7 @@ __decorate([
 ], OrganizationalProfileController.prototype, "generateProjectCode", null);
 __decorate([
     (0, common_1.Post)('insert-new-vendor'),
+    (0, require_permission_decorator_1.RequirePermission)('Organization Setting', 'ADD', 'Vendor'),
     (0, common_1.UseGuards)(api_key_guard_1.ApiKeyGuard, jwt_auth_guard_1.JwtAuthGuard),
     __param(0, (0, common_1.Body)()),
     __param(1, (0, common_1.Req)()),
@@ -1936,6 +2088,7 @@ __decorate([
 ], OrganizationalProfileController.prototype, "getDepartmentsFromVendors", null);
 __decorate([
     (0, common_1.Post)('update-vendor-data'),
+    (0, require_permission_decorator_1.RequirePermission)('Organization Setting', 'EDIT', 'Vendor'),
     (0, common_1.UseGuards)(api_key_guard_1.ApiKeyGuard, jwt_auth_guard_1.JwtAuthGuard),
     __param(0, (0, common_1.Body)()),
     __param(1, (0, common_1.Req)()),
@@ -1946,6 +2099,7 @@ __decorate([
 ], OrganizationalProfileController.prototype, "updateVendorData", null);
 __decorate([
     (0, common_1.Post)('delete-vendor-data'),
+    (0, require_permission_decorator_1.RequirePermission)('Organization Setting', 'DELETE', 'Vendor'),
     (0, common_1.UseGuards)(api_key_guard_1.ApiKeyGuard, jwt_auth_guard_1.JwtAuthGuard),
     __param(0, (0, common_1.Body)()),
     __param(1, (0, common_1.Req)()),
@@ -1956,6 +2110,7 @@ __decorate([
 ], OrganizationalProfileController.prototype, "deleteVendorData", null);
 __decorate([
     (0, common_1.Post)('activate-vendors'),
+    (0, require_permission_decorator_1.RequirePermission)('Organization Setting', 'TOGGLE', 'Vendor'),
     (0, common_1.UseGuards)(api_key_guard_1.ApiKeyGuard, jwt_auth_guard_1.JwtAuthGuard),
     __param(0, (0, common_1.Body)()),
     __param(1, (0, common_1.Res)()),
@@ -1966,6 +2121,7 @@ __decorate([
 ], OrganizationalProfileController.prototype, "activateVendors", null);
 __decorate([
     (0, common_1.Post)('deactivate-vendors'),
+    (0, require_permission_decorator_1.RequirePermission)('Organization Setting', 'TOGGLE', 'Vendor'),
     (0, common_1.UseGuards)(api_key_guard_1.ApiKeyGuard, jwt_auth_guard_1.JwtAuthGuard),
     __param(0, (0, common_1.Body)()),
     __param(1, (0, common_1.Res)()),
@@ -1976,6 +2132,7 @@ __decorate([
 ], OrganizationalProfileController.prototype, "deactivateVendors", null);
 __decorate([
     (0, common_1.Post)('bulk-import-vendor'),
+    (0, require_permission_decorator_1.RequirePermission)('Organization Setting', 'IMPORT', 'Vendor'),
     (0, common_1.UseGuards)(api_key_guard_1.ApiKeyGuard, jwt_auth_guard_1.JwtAuthGuard),
     __param(0, (0, common_1.Body)()),
     __param(1, (0, common_1.Req)()),
@@ -2021,12 +2178,14 @@ __decorate([
     (0, common_1.UseGuards)(api_key_guard_1.ApiKeyGuard, jwt_auth_guard_1.JwtAuthGuard),
     __param(0, (0, common_1.Res)()),
     __param(1, (0, common_1.Body)()),
+    __param(2, (0, common_1.Req)()),
     __metadata("design:type", Function),
-    __metadata("design:paramtypes", [Object, list_view_dto_1.ListViewDto]),
+    __metadata("design:paramtypes", [Object, list_view_dto_1.ListViewDto, Object]),
     __metadata("design:returntype", Promise)
 ], OrganizationalProfileController.prototype, "exportMyAssetsToExcel", null);
 __decorate([
     (0, common_1.Post)('save-asset-id-settings'),
+    (0, require_permission_decorator_1.RequirePermission)('Asset ID Setting', 'EDIT', 'Serial Number'),
     (0, common_1.UseGuards)(api_key_guard_1.ApiKeyGuard, jwt_auth_guard_1.JwtAuthGuard),
     __param(0, (0, common_1.Body)()),
     __param(1, (0, common_1.Req)()),
@@ -2036,6 +2195,7 @@ __decorate([
 ], OrganizationalProfileController.prototype, "saveAssetIdSettings", null);
 __decorate([
     (0, common_1.Post)('asset-id-settings-barcode'),
+    (0, require_permission_decorator_1.RequirePermission)('Asset ID Setting', 'EDIT', 'Scanning Method'),
     (0, common_1.UseGuards)(api_key_guard_1.ApiKeyGuard, jwt_auth_guard_1.JwtAuthGuard),
     __param(0, (0, common_1.Body)()),
     __param(1, (0, common_1.Req)()),
@@ -2045,6 +2205,7 @@ __decorate([
 ], OrganizationalProfileController.prototype, "updateBarcodeSetting", null);
 __decorate([
     (0, common_1.Post)('asset-id-settings-qrcode'),
+    (0, require_permission_decorator_1.RequirePermission)('Asset ID Setting', 'EDIT', 'Scanning Method'),
     (0, common_1.UseGuards)(api_key_guard_1.ApiKeyGuard, jwt_auth_guard_1.JwtAuthGuard),
     __param(0, (0, common_1.Body)()),
     __param(1, (0, common_1.Req)()),
@@ -2070,6 +2231,7 @@ __decorate([
 ], OrganizationalProfileController.prototype, "getAssetIdTemplates", null);
 __decorate([
     (0, common_1.Post)('save-QR-code-settings'),
+    (0, require_permission_decorator_1.RequirePermission)('Asset ID Setting', 'EDIT', 'Scanning Method'),
     (0, common_1.UseGuards)(api_key_guard_1.ApiKeyGuard, jwt_auth_guard_1.JwtAuthGuard),
     __param(0, (0, common_1.Body)()),
     __param(1, (0, common_1.Req)()),
@@ -2114,6 +2276,7 @@ __decorate([
 ], OrganizationalProfileController.prototype, "getLoginUserSidebarPreferances", null);
 __decorate([
     (0, common_1.Post)('update-other-settings'),
+    (0, require_permission_decorator_1.RequirePermission)('Organization Setting', 'EDIT', 'Other Setting'),
     (0, common_1.UseGuards)(api_key_guard_1.ApiKeyGuard, jwt_auth_guard_1.JwtAuthGuard),
     __param(0, (0, common_1.Body)()),
     __param(1, (0, common_1.Req)()),
@@ -2157,6 +2320,7 @@ __decorate([
 ], OrganizationalProfileController.prototype, "getSidebarFavouriteOfLoginUser", null);
 __decorate([
     (0, common_1.Post)('disable-department'),
+    (0, require_permission_decorator_1.RequirePermission)('Organization Setting', 'TOGGLE', 'Department'),
     (0, common_1.UseGuards)(api_key_guard_1.ApiKeyGuard, jwt_auth_guard_1.JwtAuthGuard),
     __param(0, (0, common_1.Body)()),
     __param(1, (0, common_1.Req)()),
@@ -2167,6 +2331,7 @@ __decorate([
 ], OrganizationalProfileController.prototype, "disableDepartment", null);
 __decorate([
     (0, common_1.Post)('enable-department'),
+    (0, require_permission_decorator_1.RequirePermission)('Organization Setting', 'TOGGLE', 'Department'),
     (0, common_1.UseGuards)(api_key_guard_1.ApiKeyGuard, jwt_auth_guard_1.JwtAuthGuard),
     __param(0, (0, common_1.Body)()),
     __param(1, (0, common_1.Req)()),
@@ -2177,6 +2342,7 @@ __decorate([
 ], OrganizationalProfileController.prototype, "enableDepartment", null);
 __decorate([
     (0, common_1.Post)('disable-designation'),
+    (0, require_permission_decorator_1.RequirePermission)('Organization Setting', 'TOGGLE', 'Designation'),
     (0, common_1.UseGuards)(api_key_guard_1.ApiKeyGuard, jwt_auth_guard_1.JwtAuthGuard),
     __param(0, (0, common_1.Body)()),
     __param(1, (0, common_1.Req)()),
@@ -2187,6 +2353,7 @@ __decorate([
 ], OrganizationalProfileController.prototype, "disableDesignation", null);
 __decorate([
     (0, common_1.Post)('enable-designation'),
+    (0, require_permission_decorator_1.RequirePermission)('Organization Setting', 'TOGGLE', 'Designation'),
     (0, common_1.UseGuards)(api_key_guard_1.ApiKeyGuard, jwt_auth_guard_1.JwtAuthGuard),
     __param(0, (0, common_1.Body)()),
     __param(1, (0, common_1.Req)()),
@@ -2215,6 +2382,39 @@ __decorate([
     __metadata("design:returntype", Promise)
 ], OrganizationalProfileController.prototype, "checkRestrictions", null);
 __decorate([
+    (0, common_1.Post)('billing-asset-org-limitations'),
+    __param(0, (0, common_1.Req)()),
+    __param(1, (0, common_1.Res)()),
+    __metadata("design:type", Function),
+    __metadata("design:paramtypes", [Object, Object]),
+    __metadata("design:returntype", Promise)
+], OrganizationalProfileController.prototype, "getBillingOrgLimitationsFromSession", null);
+__decorate([
+    (0, common_1.Post)('billing-check-restriction-by-feature'),
+    __param(0, (0, common_1.Req)()),
+    __param(1, (0, common_1.Body)()),
+    __param(2, (0, common_1.Res)()),
+    __metadata("design:type", Function),
+    __metadata("design:paramtypes", [Object, Object, Object]),
+    __metadata("design:returntype", Promise)
+], OrganizationalProfileController.prototype, "checkBillingRestrictionByFeatureFromSession", null);
+__decorate([
+    (0, common_1.Post)('billing-asset-org-subscription-details'),
+    __param(0, (0, common_1.Req)()),
+    __param(1, (0, common_1.Res)()),
+    __metadata("design:type", Function),
+    __metadata("design:paramtypes", [Object, Object]),
+    __metadata("design:returntype", Promise)
+], OrganizationalProfileController.prototype, "getBillingOrgSubscriptionDetailsFromSession", null);
+__decorate([
+    (0, common_1.Post)('billing-asset-restrictions'),
+    __param(0, (0, common_1.Req)()),
+    __param(1, (0, common_1.Res)()),
+    __metadata("design:type", Function),
+    __metadata("design:paramtypes", [Object, Object]),
+    __metadata("design:returntype", Promise)
+], OrganizationalProfileController.prototype, "getBillingAssetRestrictionsFromSession", null);
+__decorate([
     (0, common_1.Post)('getOrganizationBranches'),
     (0, common_1.UseGuards)(api_key_guard_1.ApiKeyGuard, jwt_auth_guard_1.JwtAuthGuard),
     __param(0, (0, common_1.Body)()),
@@ -2225,6 +2425,7 @@ __decorate([
 ], OrganizationalProfileController.prototype, "getAllOrgBranches", null);
 __decorate([
     (0, common_1.Post)('edit-org-branch-by-id'),
+    (0, require_permission_decorator_1.RequirePermission)('Organization Setting', 'EDIT', 'Branch'),
     (0, common_1.UseGuards)(api_key_guard_1.ApiKeyGuard, jwt_auth_guard_1.JwtAuthGuard),
     __param(0, (0, common_1.Body)()),
     __param(1, (0, common_1.Req)()),
@@ -2243,6 +2444,7 @@ __decorate([
 ], OrganizationalProfileController.prototype, "getOrgBranchById", null);
 __decorate([
     (0, common_1.Post)('delete-org-branch'),
+    (0, require_permission_decorator_1.RequirePermission)('Organization Setting', 'DELETE', 'Branch'),
     (0, common_1.UseGuards)(api_key_guard_1.ApiKeyGuard, jwt_auth_guard_1.JwtAuthGuard),
     __param(0, (0, common_1.Body)()),
     __param(1, (0, common_1.Req)()),
@@ -2253,6 +2455,7 @@ __decorate([
 ], OrganizationalProfileController.prototype, "deleteOrgBranch", null);
 __decorate([
     (0, common_1.Post)('activate-org-branch'),
+    (0, require_permission_decorator_1.RequirePermission)('Organization Setting', 'TOGGLE', 'Branch'),
     (0, common_1.UseGuards)(api_key_guard_1.ApiKeyGuard, jwt_auth_guard_1.JwtAuthGuard),
     __param(0, (0, common_1.Body)()),
     __param(1, (0, common_1.Req)()),
@@ -2263,6 +2466,7 @@ __decorate([
 ], OrganizationalProfileController.prototype, "activateOrgBranch", null);
 __decorate([
     (0, common_1.Post)('deactivate-org-branch'),
+    (0, require_permission_decorator_1.RequirePermission)('Organization Setting', 'TOGGLE', 'Branch'),
     (0, common_1.UseGuards)(api_key_guard_1.ApiKeyGuard, jwt_auth_guard_1.JwtAuthGuard),
     __param(0, (0, common_1.Body)()),
     __param(1, (0, common_1.Req)()),
@@ -2273,6 +2477,7 @@ __decorate([
 ], OrganizationalProfileController.prototype, "deactivateOrgBranch", null);
 __decorate([
     (0, common_1.Post)('create-primary-org-branch'),
+    (0, require_permission_decorator_1.RequirePermission)('Organization Setting', 'ADD', 'Branch'),
     (0, common_1.UseGuards)(api_key_guard_1.ApiKeyGuard, jwt_auth_guard_1.JwtAuthGuard),
     __param(0, (0, common_1.Body)()),
     __param(1, (0, common_1.Req)()),
@@ -2282,6 +2487,7 @@ __decorate([
 ], OrganizationalProfileController.prototype, "createPrimaryOrgBranch", null);
 __decorate([
     (0, common_1.Post)('import-excle-for-branches'),
+    (0, require_permission_decorator_1.RequirePermission)('Organization Setting', 'IMPORT', 'Branch'),
     (0, common_1.UseGuards)(api_key_guard_1.ApiKeyGuard, jwt_auth_guard_1.JwtAuthGuard),
     __param(0, (0, common_1.Body)()),
     __param(1, (0, common_1.Req)()),
@@ -2304,8 +2510,9 @@ __decorate([
     (0, common_1.UseGuards)(api_key_guard_1.ApiKeyGuard, jwt_auth_guard_1.JwtAuthGuard),
     __param(0, (0, common_1.Res)()),
     __param(1, (0, common_1.Body)()),
+    __param(2, (0, common_1.Req)()),
     __metadata("design:type", Function),
-    __metadata("design:paramtypes", [Object, list_view_dto_1.ListViewDto]),
+    __metadata("design:paramtypes", [Object, list_view_dto_1.ListViewDto, Object]),
     __metadata("design:returntype", Promise)
 ], OrganizationalProfileController.prototype, "exportOrganizationBranches", null);
 __decorate([
@@ -2334,6 +2541,7 @@ __decorate([
 ], OrganizationalProfileController.prototype, "checkActiveHeadBranchExists", null);
 __decorate([
     (0, common_1.Post)('create-new-branch'),
+    (0, require_permission_decorator_1.RequirePermission)('Organization Setting', 'ADD', 'Branch'),
     (0, common_1.UseGuards)(api_key_guard_1.ApiKeyGuard, jwt_auth_guard_1.JwtAuthGuard),
     __param(0, (0, common_1.Body)()),
     __param(1, (0, common_1.Req)()),
@@ -2356,8 +2564,9 @@ __decorate([
     (0, common_1.UseGuards)(api_key_guard_1.ApiKeyGuard, jwt_auth_guard_1.JwtAuthGuard),
     __param(0, (0, common_1.Body)()),
     __param(1, (0, common_1.Res)()),
+    __param(2, (0, common_1.Req)()),
     __metadata("design:type", Function),
-    __metadata("design:paramtypes", [Object, Object]),
+    __metadata("design:paramtypes", [Object, Object, Object]),
     __metadata("design:returntype", Promise)
 ], OrganizationalProfileController.prototype, "fetchSingleUsersData", null);
 __decorate([
@@ -2365,8 +2574,9 @@ __decorate([
     (0, common_1.UseGuards)(api_key_guard_1.ApiKeyGuard, jwt_auth_guard_1.JwtAuthGuard),
     __param(0, (0, common_1.Body)()),
     __param(1, (0, common_1.Res)()),
+    __param(2, (0, common_1.Req)()),
     __metadata("design:type", Function),
-    __metadata("design:paramtypes", [Object, Object]),
+    __metadata("design:paramtypes", [Object, Object, Object]),
     __metadata("design:returntype", Promise)
 ], OrganizationalProfileController.prototype, "fetchSingleUsersProfile", null);
 __decorate([
@@ -2374,14 +2584,22 @@ __decorate([
     (0, common_1.UseGuards)(api_key_guard_1.ApiKeyGuard, jwt_auth_guard_1.JwtAuthGuard),
     __param(0, (0, common_1.Query)('branch_id')),
     __param(1, (0, common_1.Query)('department_id')),
+    __param(2, (0, common_1.Req)()),
     __metadata("design:type", Function),
-    __metadata("design:paramtypes", [Number, Number]),
+    __metadata("design:paramtypes", [Number, Number, Object]),
     __metadata("design:returntype", Promise)
 ], OrganizationalProfileController.prototype, "fetchAllUsers", null);
 __decorate([
     (0, common_1.Post)('upload-user-profile-image'),
     (0, common_1.UseGuards)(api_key_guard_1.ApiKeyGuard, jwt_auth_guard_1.JwtAuthGuard),
-    (0, common_1.UseInterceptors)((0, platform_express_1.FileInterceptor)('profile_image')),
+    (0, common_1.UseInterceptors)((0, platform_express_1.FileInterceptor)('profile_image', {
+        storage: (0, tenant_file_interceptor_1.tempDiskStorage)(),
+        limits: { fileSize: USER_PROFILE_IMAGE_MAX_BYTES },
+    }), (0, tenant_file_interceptor_1.TenantFileInterceptor)({
+        prefix: 'user',
+        allowedExtensions: IMAGE_EXTENSIONS,
+        maxBytes: USER_PROFILE_IMAGE_MAX_BYTES,
+    })),
     __param(0, (0, common_1.UploadedFile)()),
     __param(1, (0, common_1.Res)()),
     __metadata("design:type", Function),
@@ -2390,6 +2608,7 @@ __decorate([
 ], OrganizationalProfileController.prototype, "uploadUserProfileImage", null);
 __decorate([
     (0, common_1.Post)('insert-new-user'),
+    (0, require_permission_decorator_1.RequirePermission)('Organization Setting', 'ADD', 'User'),
     (0, common_1.UseGuards)(api_key_guard_1.ApiKeyGuard, jwt_auth_guard_1.JwtAuthGuard),
     __param(0, (0, common_1.Body)()),
     __param(1, (0, common_1.Req)()),
@@ -2399,6 +2618,7 @@ __decorate([
 ], OrganizationalProfileController.prototype, "createNewUser", null);
 __decorate([
     (0, common_1.Post)('reinvite-user'),
+    (0, require_permission_decorator_1.RequirePermission)('Organization Setting', 'ADD', 'User'),
     (0, common_1.UseGuards)(api_key_guard_1.ApiKeyGuard, jwt_auth_guard_1.JwtAuthGuard),
     __param(0, (0, common_1.Body)()),
     __param(1, (0, common_1.Req)()),
@@ -2408,6 +2628,7 @@ __decorate([
 ], OrganizationalProfileController.prototype, "reinviteUser", null);
 __decorate([
     (0, common_1.Post)('update-user-management-data'),
+    (0, require_permission_decorator_1.RequirePermission)('Organization Setting', 'EDIT', 'User'),
     (0, common_1.UseGuards)(api_key_guard_1.ApiKeyGuard, jwt_auth_guard_1.JwtAuthGuard),
     __param(0, (0, common_1.Body)()),
     __param(1, (0, common_1.Req)()),
@@ -2418,6 +2639,7 @@ __decorate([
 ], OrganizationalProfileController.prototype, "updateUserManagementData", null);
 __decorate([
     (0, common_1.Post)('activate-users'),
+    (0, require_permission_decorator_1.RequirePermission)('Organization Setting', 'TOGGLE', 'User'),
     (0, common_1.UseGuards)(api_key_guard_1.ApiKeyGuard, jwt_auth_guard_1.JwtAuthGuard),
     __param(0, (0, common_1.Body)()),
     __param(1, (0, common_1.Res)()),
@@ -2428,6 +2650,7 @@ __decorate([
 ], OrganizationalProfileController.prototype, "activateUsers", null);
 __decorate([
     (0, common_1.Post)('deactivate-users'),
+    (0, require_permission_decorator_1.RequirePermission)('Organization Setting', 'TOGGLE', 'User'),
     (0, common_1.UseGuards)(api_key_guard_1.ApiKeyGuard, jwt_auth_guard_1.JwtAuthGuard),
     __param(0, (0, common_1.Body)()),
     __param(1, (0, common_1.Res)()),
@@ -2438,6 +2661,7 @@ __decorate([
 ], OrganizationalProfileController.prototype, "deactivateUsers", null);
 __decorate([
     (0, common_1.Post)('delete-user-management-data'),
+    (0, require_permission_decorator_1.RequirePermission)('Organization Setting', 'DELETE', 'User'),
     (0, common_1.UseGuards)(api_key_guard_1.ApiKeyGuard, jwt_auth_guard_1.JwtAuthGuard),
     __param(0, (0, common_1.Body)()),
     __param(1, (0, common_1.Req)()),
@@ -2451,8 +2675,9 @@ __decorate([
     (0, common_1.UseGuards)(api_key_guard_1.ApiKeyGuard, jwt_auth_guard_1.JwtAuthGuard),
     __param(0, (0, common_1.Res)()),
     __param(1, (0, common_1.Body)()),
+    __param(2, (0, common_1.Req)()),
     __metadata("design:type", Function),
-    __metadata("design:paramtypes", [Object, list_view_dto_1.ListViewDto]),
+    __metadata("design:paramtypes", [Object, list_view_dto_1.ListViewDto, Object]),
     __metadata("design:returntype", Promise)
 ], OrganizationalProfileController.prototype, "exportUsersToExcel", null);
 __decorate([
@@ -2485,6 +2710,7 @@ __decorate([
 ], OrganizationalProfileController.prototype, "generateUserTemplate", null);
 __decorate([
     (0, common_1.Post)('bulk-excle-import-user'),
+    (0, require_permission_decorator_1.RequirePermission)('Organization Setting', 'IMPORT', 'User'),
     (0, common_1.UseGuards)(api_key_guard_1.ApiKeyGuard, jwt_auth_guard_1.JwtAuthGuard),
     __param(0, (0, common_1.Body)()),
     __param(1, (0, common_1.Req)()),
@@ -2495,11 +2721,14 @@ __decorate([
 __decorate([
     (0, common_1.Get)('get-manage-assets-counts-for-sidebar'),
     (0, common_1.UseGuards)(api_key_guard_1.ApiKeyGuard, jwt_auth_guard_1.JwtAuthGuard),
+    __param(0, (0, common_1.Req)()),
     __metadata("design:type", Function),
-    __metadata("design:paramtypes", []),
+    __metadata("design:paramtypes", [Object]),
     __metadata("design:returntype", Promise)
 ], OrganizationalProfileController.prototype, "sidebarCount", null);
 __decorate([
+    (0, public_decorator_1.Public)(),
+    (0, common_1.UseGuards)(internal_api_key_guard_1.InternalApiKeyGuard),
     (0, common_1.Post)('create-notification'),
     __param(0, (0, common_1.Body)()),
     __metadata("design:type", Function),
@@ -2541,7 +2770,14 @@ __decorate([
 __decorate([
     (0, common_1.Post)('update-user-profile-image'),
     (0, common_1.UseGuards)(api_key_guard_1.ApiKeyGuard, jwt_auth_guard_1.JwtAuthGuard),
-    (0, common_1.UseInterceptors)((0, platform_express_1.FileInterceptor)('profile_image')),
+    (0, common_1.UseInterceptors)((0, platform_express_1.FileInterceptor)('profile_image', {
+        storage: (0, tenant_file_interceptor_1.tempDiskStorage)(),
+        limits: { fileSize: USER_PROFILE_IMAGE_MAX_BYTES },
+    }), (0, tenant_file_interceptor_1.TenantFileInterceptor)({
+        prefix: 'user',
+        allowedExtensions: IMAGE_EXTENSIONS,
+        maxBytes: USER_PROFILE_IMAGE_MAX_BYTES,
+    })),
     __param(0, (0, common_1.UploadedFile)()),
     __param(1, (0, common_1.Body)('user_id')),
     __param(2, (0, common_1.Res)()),
@@ -2559,6 +2795,7 @@ __decorate([
 ], OrganizationalProfileController.prototype, "clear", null);
 __decorate([
     (0, common_1.Post)('updateDepreciationSettings'),
+    (0, require_permission_decorator_1.RequirePermission)('Organization Setting', 'EDIT', 'Other Setting'),
     (0, common_1.UseGuards)(api_key_guard_1.ApiKeyGuard, jwt_auth_guard_1.JwtAuthGuard),
     __param(0, (0, common_1.Body)()),
     __param(1, (0, common_1.Req)()),

@@ -3,5 +3,13 @@
     "x-nextjs-stale-time": "300",
     "x-nextjs-prerender": "1",
     "x-next-cache-tags": "_N_T_/layout,_N_T_/(modules)/layout,_N_T_/(modules)/roles-permissions/layout,_N_T_/(modules)/roles-permissions/(pages)/layout,_N_T_/(modules)/roles-permissions/(pages)/edit-role/layout,_N_T_/(modules)/roles-permissions/(pages)/edit-role/page,_N_T_/roles-permissions/edit-role"
+  },
+  "routeCache": {
+    "key": "/route-cache/APP_PAGE/a35c9ea0b9c9b9f7b7010127d4c68868f426a9c911df3e78679b30de547b4056/$/roles-permissions/edit-role",
+    "owner": {
+      "kind": "APP_PAGE",
+      "sourceRoute": "/(modules)/roles-permissions/(pages)/edit-role/page"
+    },
+    "isFallback": false
   }
 }

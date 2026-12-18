@@ -55,8 +55,13 @@ let BudgetPermissionGuard = class BudgetPermissionGuard {
         const requirement = this.reflector.getAllAndOverride(exports.BUDGET_PERMISSION_META, [context.getHandler(), context.getClass()]);
         const req = context.switchToHttp().getRequest();
         const ctx = await (0, budget_context_1.resolveBudgetContext)(this.dataSource, req);
-        if (!requirement)
-            return true;
+        if (!requirement) {
+            throw new common_1.ForbiddenException({
+                status: 403,
+                code: 'BUD_FORBIDDEN',
+                message: 'You do not have permission to perform this action',
+            });
+        }
         let ok = false;
         if (requirement.anyOf?.length) {
             for (const r of requirement.anyOf) {

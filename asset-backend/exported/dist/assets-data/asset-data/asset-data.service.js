@@ -62,6 +62,7 @@ const orgnization_stats_entity_1 = require("../../organizational-profile/entity/
 const qr_code_settings_entity_1 = require("../../organizational-profile/entity/qr-code-settings.entity");
 const typeorm_2 = require("typeorm");
 const XlsxPopulate = __importStar(require("xlsx-populate"));
+const excel_export_formatting_1 = require("../../common/excel/excel-export-formatting");
 const asset_category_entity_1 = require("../asset-categories/entities/asset-category.entity");
 const asset_field_category_entity_1 = require("../asset-fields/entities/asset-field-category.entity");
 const asset_item_entity_1 = require("../asset-items/entities/asset-item.entity");
@@ -89,6 +90,7 @@ const asset_procurement_items_entity_1 = require("../stocks/entities/asset_procu
 const asset_procurements_entity_1 = require("../stocks/entities/asset_procurements.entity");
 const asset_warranty_details_entity_1 = require("../stocks/entities/asset_warranty_details.entity");
 const v_asset_stock_serials_view_entity_1 = require("../stocks/entities/v-asset-stock-serials-view.entity");
+const safe_error_message_1 = require("../../common/errors/safe-error-message");
 let AssetDataService = class AssetDataService {
     constructor(assetDataRepository, dataSource, assetFieldCategoryRepository, assetCategoryRepository, orgStatRepository, assetMappingRepository, stockRepository, userRepository, assetStockSerialsRepository, assetStockViewRepo, assetProcurementItemRepo, locationBranchMappingRepo, qrCodeSettingRepo, branchRepository, assetItemRepository, subCategoryRepository, departmentRepository, locationRepository, AssetOwnershipRepository, assetWorkingStatusRepository, modelRepository, manufacturerRepository, itemManufacturerRepository, assetCostCenterRepo, assetsProjectRepo, AssetWarrantyDetailsRepository, locationBranchMappingRepository, AssetProcurement, depViewService, notificationHelper, stockSummaryRefresh, dropdownCache) {
         this.assetDataRepository = assetDataRepository;
@@ -180,6 +182,25 @@ let AssetDataService = class AssetDataService {
         }
         return model.model_id;
     }
+    async findDuplicateAsset(assetItemId, title) {
+        const existing = await this.dataSource
+            .getRepository(asset_datum_entity_1.AssetDatum)
+            .createQueryBuilder('asset')
+            .select('asset.asset_id', 'asset_id')
+            .where('asset.asset_item_id = :assetItemId', { assetItemId })
+            .andWhere('LOWER(TRIM(asset.asset_title)) = LOWER(:title)', { title })
+            .andWhere('asset.asset_is_deleted = 0')
+            .andWhere('asset.is_deleted = 0')
+            .orderBy('asset.asset_id', 'DESC')
+            .getRawOne();
+        if (!existing)
+            return null;
+        const assetId = Number(existing.asset_id);
+        const stockCount = await this.dataSource
+            .getRepository(stocks_entity_1.Stock)
+            .count({ where: { asset_id: assetId } });
+        return { asset_id: assetId, has_stock: stockCount > 0 };
+    }
     async addAsset(createAssetDatumDto, organizationId, userId, schema) {
         console.log('📥 Received DTO:', createAssetDatumDto);
         console.log('🏢 Organization ID:', organizationId);
@@ -196,7 +217,7 @@ let AssetDataService = class AssetDataService {
                 select: ['main_category_id', 'sub_category_id'],
             });
             if (!item)
-                throw new Error('Asset item not found.');
+                throw new common_1.NotFoundException('Asset item not found.');
             createAssetDatumDto.asset_main_category_id = item.main_category_id;
             createAssetDatumDto.asset_sub_category_id = item.sub_category_id;
             const manufacturerPromise = this.resolveManufacturer(createAssetDatumDto, manager);
@@ -286,7 +307,8 @@ let AssetDataService = class AssetDataService {
             return {
                 status: 'error',
                 message: 'An error occurred while inserting the asset.',
-                error: error.message,
+                error: (0, safe_error_message_1.safeErrorMessage)(error),
+                httpStatus: error instanceof common_1.HttpException ? error.getStatus() : 500,
             };
         }
         finally {
@@ -391,7 +413,7 @@ let AssetDataService = class AssetDataService {
             return {
                 status: 'error',
                 message: 'An error occurred while inserting assets.',
-                error: error.message,
+                error: (0, safe_error_message_1.safeErrorMessage)(error),
             };
         }
         finally {
@@ -561,12 +583,12 @@ let AssetDataService = class AssetDataService {
           )`)
                 .leftJoin('asset_procurements', 'p', 'p.procurement_id = pi.procurement_id')
                 .leftJoin('asset_mapping', 'm', 'm.asset_stocks_unique_id = s.asset_stocks_unique_id AND m.is_deleted = 0')
+                .leftJoin('assets', 'a', 'a.asset_id = s.asset_id')
                 .where('s.asset_id IN (:...ids)', { ids: assetIds })
                 .andWhere('s.is_deleted = 0')
-                .andWhere("s.system_code IS NOT NULL AND TRIM(s.system_code) != ''")
                 .select([
                 's.asset_stocks_unique_id AS asset_stocks_unique_id',
-                's.asset_serial_title AS asset_serial_title',
+                `COALESCE(NULLIF(TRIM(s.asset_serial_title), ''), a.asset_title) AS asset_serial_title`,
                 's.asset_id AS asset_id',
                 's.stock_serials AS stock_serials',
                 's.system_code AS system_code',
@@ -615,7 +637,7 @@ let AssetDataService = class AssetDataService {
             .andWhere('(mc.main_category_name IS NULL OR LOWER(mc.main_category_name) != :swCat)', { swCat: 'software' })
             .andWhere('(sc.sub_category_name IS NULL OR LOWER(sc.sub_category_name) NOT IN (:...swSubs))', { swSubs: ['perpetual', 'subscription'] })
             .andWhere('(ai.item_type IS NULL OR LOWER(ai.item_type::text) != :vType)', { vType: 'virtual' })
-            .select(['s.asset_id', 's.asset_serial_title']);
+            .select(['s.asset_id AS asset_id', "COALESCE(NULLIF(TRIM(s.asset_serial_title), ''), a.asset_title) AS asset_title"]);
         if (branchIds.length > 0) {
             (0, branch_access_1.applyBranchFilter)({
                 qb: allSerialsQb,
@@ -624,19 +646,23 @@ let AssetDataService = class AssetDataService {
             });
         }
         console.log('ALL SERIAL SQL =>', allSerialsQb.getSql());
-        const allSerialsForDropdown = await allSerialsQb.getMany();
+        const allSerialsForDropdown = await allSerialsQb.getRawMany();
         console.log('allSerialsForDropdown =>', allSerialsForDropdown);
         console.log('allSerialsForDropdown', allSerialsForDropdown);
-        const assetMap = new Map();
+        const assetNamesById = new Map();
         allSerialsForDropdown.forEach((s) => {
-            if (!assetMap.has(s.asset_id) && s.asset_serial_title) {
-                assetMap.set(s.asset_id, {
-                    value: String(s.asset_id),
-                    label: s.asset_serial_title,
-                });
-            }
+            const assetId = Number(s.asset_id);
+            const title = String(s.asset_title ?? '').trim();
+            if (!title)
+                return;
+            const names = assetNamesById.get(assetId) ?? new Set();
+            names.add(title);
+            assetNamesById.set(assetId, names);
         });
-        const assetsDropdown = Array.from(assetMap.values());
+        const assetsDropdown = Array.from(assetNamesById, ([assetId, names]) => ({
+            value: String(assetId),
+            label: Array.from(names).join(', '),
+        }));
         const userQb = this.userRepository
             .createQueryBuilder('user')
             .where('user.is_active = :isActive', { isActive: 1 })
@@ -663,6 +689,7 @@ let AssetDataService = class AssetDataService {
         const ownershipStatuses = await this.AssetOwnershipRepository.find({
             where: { is_active: 1, is_deleted: 0 },
         });
+        const isPrintableSerial = (s) => String(s.system_code ?? '').trim() !== '';
         return {
             assets: assetsDropdown,
             users: usersList.map((u) => ({
@@ -688,13 +715,15 @@ let AssetDataService = class AssetDataService {
                 value: String(o.ownership_status_type_id),
                 label: o.ownership_status_type_name,
             })),
-            serialNumbers: serials.map((s) => ({
+            serialNumbers: serials.filter(isPrintableSerial).map((s) => ({
                 value: s.asset_stocks_unique_id,
                 label: s.asset_serial_title ?? '',
                 asset_id: s.asset_id,
                 stock_id: s.stock_id,
                 system_code: s.system_code,
             })),
+            unprintableSerialCount: serials.filter((s) => !isPrintableSerial(s))
+                .length,
         };
     }
     async getFilters(branchIds = []) {
@@ -820,6 +849,7 @@ let AssetDataService = class AssetDataService {
             col.width(Math.max(15, headers[i].length + 5));
         });
         sheet.freezePanes(2, 1);
+        (0, excel_export_formatting_1.formatExcelTable)(sheet);
         return await workbook.outputAsync();
     }
     async exportCSVData(asset_main_category_id, asset_sub_category_id, asset_item_id, searchQuery) {
@@ -1783,7 +1813,7 @@ let AssetDataService = class AssetDataService {
                         if (hm && hm.asset_stocks_unique_id) {
                             const hostSerial = hostSerialMap.get(Number(hm.asset_stocks_unique_id));
                             if (hostSerial) {
-                                const hostTitle = hostSerial.asset_serial_title || hostSerial.asset_data?.asset_title || '';
+                                const hostTitle = hostSerial.asset_serial_title?.trim() || hostSerial.asset_data?.asset_title?.trim() || '';
                                 return hostTitle
                                     ? `${hostSerial.system_code} (${hostTitle})`
                                     : hostSerial.system_code;
@@ -2460,7 +2490,7 @@ let AssetDataService = class AssetDataService {
                             if (hm && hm.asset_stocks_unique_id) {
                                 const hostSerial = hostSerialMap.get(Number(hm.asset_stocks_unique_id));
                                 if (hostSerial) {
-                                    const hostTitle = hostSerial.asset_serial_title || hostSerial.asset_data?.asset_title || '';
+                                    const hostTitle = hostSerial.asset_serial_title?.trim() || hostSerial.asset_data?.asset_title?.trim() || '';
                                     return hostTitle
                                         ? `${hostSerial.system_code} (${hostTitle})`
                                         : hostSerial.system_code;

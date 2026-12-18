@@ -51,6 +51,7 @@ const fs = __importStar(require("fs"));
 const jose_1 = require("jose");
 const path = __importStar(require("path"));
 const permissions_decorator_1 = require("./permissions.decorator");
+const safe_error_message_1 = require("../common/errors/safe-error-message");
 let PermissionsGuard = PermissionsGuard_1 = class PermissionsGuard {
     constructor(reflector) {
         this.reflector = reflector;
@@ -112,7 +113,7 @@ let PermissionsGuard = PermissionsGuard_1 = class PermissionsGuard {
             ({ payload } = await (0, jose_1.jwtVerify)(token, key, { algorithms: ['RS256'] }));
         }
         catch (err) {
-            const line = `[PermissionsGuard] token invalid on ${route}: ${err?.message}`;
+            const line = `[PermissionsGuard] token invalid on ${route}: ${(0, safe_error_message_1.safeErrorMessage)(err)}`;
             console.warn(line);
             if (!enforce)
                 return true;

@@ -17,4 +17,5 @@ export declare class Session {
     updated_at: Date;
     is_deleted: number;
     force_logout: boolean;
+    remember_me: boolean;
 }

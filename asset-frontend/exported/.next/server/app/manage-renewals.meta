@@ -3,5 +3,13 @@
     "x-nextjs-stale-time": "300",
     "x-nextjs-prerender": "1",
     "x-next-cache-tags": "_N_T_/layout,_N_T_/(modules)/layout,_N_T_/(modules)/manage-renewals/layout,_N_T_/(modules)/manage-renewals/page,_N_T_/manage-renewals"
+  },
+  "routeCache": {
+    "key": "/route-cache/APP_PAGE/626f55eb7d4485866b5c1b2b56ec835af655e2ff0def7a56e77967428051d553/$/manage-renewals",
+    "owner": {
+      "kind": "APP_PAGE",
+      "sourceRoute": "/(modules)/manage-renewals/page"
+    },
+    "isFallback": false
   }
 }

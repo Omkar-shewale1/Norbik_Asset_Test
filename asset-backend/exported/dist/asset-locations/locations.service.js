@@ -52,12 +52,14 @@ const typeorm_1 = require("@nestjs/typeorm");
 const stocks_entity_1 = require("../assets-data/stocks/entities/stocks.entity");
 const auth_service_1 = require("../auth/auth.service");
 const branch_access_1 = require("../branch-access/branch-access");
+const request_context_service_1 = require("../common/context/request-context.service");
+const safe_error_message_1 = require("../common/errors/safe-error-message");
+const excel_export_formatting_1 = require("../common/excel/excel-export-formatting");
 const mail_config_service_1 = require("../common/mail/mail-config.service");
 const mail_service_1 = require("../common/mail/mail.service");
 const notifications_helper_1 = require("../common/notifications/notifications.helper");
 const keyset_pagination_1 = require("../common/pagination/keyset-pagination");
 const dropdown_cache_service_1 = require("../common/redis/dropdown-cache.service");
-const request_context_service_1 = require("../common/context/request-context.service");
 const dropdown_entities_1 = require("../common/redis/dropdown-entities");
 const redis_service_1 = require("../common/redis/redis.service");
 const database_service_1 = require("../dynamic-schema/database.service");
@@ -74,6 +76,50 @@ const cache_service_helper_1 = require("../utils/cache-service-helper");
 const typeorm_2 = require("typeorm");
 const XlsxPopulate = __importStar(require("xlsx-populate"));
 const user_location_fav_1 = require("./entities/user-location-fav");
+const location_name_util_1 = require("./location-name.util");
+const LOCATION_TREE_SQL = `(
+          WITH RECURSIVE location_tree AS (
+            SELECT l.location_id,
+                   CAST(l.location_id AS text) AS path_ids,
+                   CAST(l.location_name AS text) AS path_names,
+                   CAST(l.location_type_code AS text) AS path_types,
+                   -- Display path skips Branch / Head Office (type level 0):
+                   -- the Branch column already shows it (NA-2734).
+                   CASE WHEN lt.level = 0 THEN NULL
+                        ELSE CAST(l.location_name AS text) END AS display_names,
+                   1 AS depth
+              FROM asset_locations l
+              LEFT JOIN location_types lt
+                ON lt.type_id = l.location_type_id
+                OR (l.location_type_id IS NULL AND lt.type_code = l.location_type_code)
+             WHERE l.parent_location_id IS NULL
+               AND l.is_deleted = 0
+            UNION ALL
+            SELECT c.location_id,
+                   p.path_ids   || '/'   || CAST(c.location_id AS text),
+                   p.path_names || ' → ' || c.location_name,
+                   p.path_types || ' → ' || c.location_type_code,
+                   CASE WHEN ct.level = 0 THEN p.display_names
+                        ELSE COALESCE(p.display_names || ' → ', '') || c.location_name END,
+                   p.depth + 1
+              FROM asset_locations c
+              JOIN location_tree p ON c.parent_location_id = p.location_id
+              LEFT JOIN location_types ct
+                ON ct.type_id = c.location_type_id
+                OR (c.location_type_id IS NULL AND ct.type_code = c.location_type_code)
+             WHERE c.is_deleted = 0
+               AND p.depth < 100
+          )
+          SELECT location_id, path_ids, path_names, path_types, display_names
+            FROM location_tree
+        )`;
+const HIERARCHY_SORT_SQL = `(CASE
+    WHEN COALESCE(MAX(location_hierarchy.display_names), '') <> ''
+      AND COALESCE(NULLIF(mapped_branch.branch_name, ''), NULLIF(branch.branch_name, ''), '') <> ''
+    THEN COALESCE(NULLIF(mapped_branch.branch_name, ''), branch.branch_name)
+      || ' → ' || MAX(location_hierarchy.display_names)
+    ELSE COALESCE(NULLIF(COALESCE(MAX(location_hierarchy.display_names), asset_locations.location_name), ''), '-')
+  END)`;
 let LocationsService = LocationsService_1 = class LocationsService {
     constructor(dataSource, databaseService, mailService, mailConfigService, redisService, authService, notificationHelper, locationRepository, locationTypeRepository, stockRepository, orgStatRepository, branchRepository, locationHierarchyPrecomputedView, locationChildCountView, userRepository, locationBranchMappingRepo, userLocationFavoriteRepo, dropdownCache, requestContext) {
         this.dataSource = dataSource;
@@ -183,8 +229,7 @@ let LocationsService = LocationsService_1 = class LocationsService {
             return `Parent location "${parentLocation.location_name}" is inactive.`;
         }
         const parentType = await this.resolveTypeOfLocation(parentLocation, manager);
-        if (parentType?.level == null ||
-            childType?.level == null) {
+        if (parentType?.level == null || childType?.level == null) {
             return null;
         }
         if (Number(parentType.level) >= Number(childType.level)) {
@@ -284,7 +329,8 @@ let LocationsService = LocationsService_1 = class LocationsService {
         }
         const location_type = typeRow.type_id;
         const location_type_code = typeRow.type_code;
-        if (payload?.pincode && !/^[1-9][0-9]{5}$/.test(String(payload.pincode).trim())) {
+        if (payload?.pincode &&
+            !/^[1-9][0-9]{5}$/.test(String(payload.pincode).trim())) {
             return {
                 status: 400,
                 success: false,
@@ -301,15 +347,24 @@ let LocationsService = LocationsService_1 = class LocationsService {
                 data: null,
             };
         }
+        for (const loc of locations) {
+            const nameCheck = (0, location_name_util_1.checkLocationName)(loc?.location_name);
+            if ('error' in nameCheck) {
+                return {
+                    status: 400,
+                    success: false,
+                    message: nameCheck.error,
+                    data: null,
+                };
+            }
+        }
         const hasExplicitParent = Object.prototype.hasOwnProperty.call(payload ?? {}, 'parent_location_id');
         const nearestFirstAncestors = hasExplicitParent
             ? []
             : (await this.locationTypeRepository.find({
                 where: { is_active: 1, is_deleted: 0 },
                 order: { level: 'DESC' },
-            })).filter((t) => t.level != null &&
-                typeRow.level != null &&
-                t.level < typeRow.level);
+            })).filter((t) => t.level != null && typeRow.level != null && t.level < typeRow.level);
         const insertedLocations = [];
         const linkedLocations = [];
         let newBranchMappings = 0;
@@ -418,7 +473,7 @@ let LocationsService = LocationsService_1 = class LocationsService {
             const parent_location_id = parentLocation?.location_id ?? null;
             const existingLocation = await this.locationRepository.findOne({
                 where: {
-                    location_name: (0, typeorm_2.ILike)(item.location_name.trim()),
+                    location_name: (0, location_name_util_1.sameLocationNameWhere)(item.location_name),
                     location_type_code,
                     parent_location_id: parent_location_id ?? (0, typeorm_2.IsNull)(),
                     is_deleted: 0,
@@ -480,8 +535,7 @@ let LocationsService = LocationsService_1 = class LocationsService {
                 if (gainedMapping)
                     linkedExistingCount += 1;
                 const primaryMapping = branchIds.length > 0
-                    ? mappingsForResponse.find((mapping) => Number(mapping.branch_id) ===
-                        Number(branchIds[0]))
+                    ? mappingsForResponse.find((mapping) => Number(mapping.branch_id) === Number(branchIds[0]))
                     : mappingsForResponse[0];
                 linkedLocations.push({
                     ...existingLocation,
@@ -505,9 +559,7 @@ let LocationsService = LocationsService_1 = class LocationsService {
                 location_city: payload.location_city || null,
                 location_state: payload.location_state || null,
                 country: payload.country || null,
-                pincode: payload.pincode
-                    ? Number(payload.pincode)
-                    : null,
+                pincode: payload.pincode ? Number(payload.pincode) : null,
                 location_landmark: payload.location_landmark || null,
                 location_street_address: payload.location_street_address || null,
                 location_description: payload.location_description || null,
@@ -525,8 +577,7 @@ let LocationsService = LocationsService_1 = class LocationsService {
             });
             const savedLocation = await this.locationRepository.save(newLocation);
             console.log('POINT:5');
-            savedLocation.path =
-                `${path}${savedLocation.location_id}/`;
+            savedLocation.path = `${path}${savedLocation.location_id}/`;
             await this.locationRepository.save(savedLocation);
             console.log('POINT:6');
             let savedMappings = [];
@@ -539,18 +590,14 @@ let LocationsService = LocationsService_1 = class LocationsService {
                     is_deleted: 0,
                     updated_by: createdBy,
                 }));
-                savedMappings =
-                    await this.locationBranchMappingRepo.save(mappings);
-                newBranchMappings +=
-                    savedMappings.length;
+                savedMappings = await this.locationBranchMappingRepo.save(mappings);
+                newBranchMappings += savedMappings.length;
             }
             const primaryMapping = savedMappings[0] ?? null;
             insertedLocations.push({
                 ...savedLocation,
-                location_mapping_id: primaryMapping?.location_mapping_id ??
-                    null,
-                branch_id: primaryMapping?.branch_id ??
-                    null,
+                location_mapping_id: primaryMapping?.location_mapping_id ?? null,
+                branch_id: primaryMapping?.branch_id ?? null,
                 branch_mappings: savedMappings.map((mapping) => ({
                     location_mapping_id: mapping.location_mapping_id,
                     location_id: mapping.location_id,
@@ -561,7 +608,7 @@ let LocationsService = LocationsService_1 = class LocationsService {
         }
         console.log('POINT:7');
         await this.redisService.delByPattern('asset-locations:*');
-        const LOCATION_CREATION_EVENT_ID = 50;
+        const LOCATION_CREATION_EVENT_ID = 42;
         const createdUser = await this.userRepository.findOne({
             where: {
                 user_id: createdBy,
@@ -597,8 +644,7 @@ let LocationsService = LocationsService_1 = class LocationsService {
         await this.dropdownCache.invalidate(dropdown_entities_1.DROPDOWN.LOCATION);
         const createdCount = insertedLocations.length;
         const linkedCount = linkedLocations.length;
-        if (createdCount === 0 &&
-            newBranchMappings === 0) {
+        if (createdCount === 0 && newBranchMappings === 0) {
             return {
                 status: 409,
                 success: false,
@@ -643,19 +689,21 @@ let LocationsService = LocationsService_1 = class LocationsService {
             const cursorToken = typeof d.cursor === 'string' ? d.cursor : null;
             const direction = d.direction === 'prev' ? 'prev' : 'next';
             const jumpToLast = d.jumpToLast === true || dto.isLastPageMode === true;
-            const jumpPage = d.page
-                ? Number(d.page)
-                : undefined;
+            const jumpPage = d.page ? Number(d.page) : undefined;
             const usingOffset = (!!jumpPage && jumpPage > 1 && !jumpToLast) || jumpToLast;
             const searchArray = dto.search || [];
             const filters = dto.filters || [];
-            const sortArray = dto.sort || [];
+            const LOCATION_SORT_ALIASES = {
+                hierarchyText: 'hierarchy_sort',
+                totalAssetsAssigned: 'asset_count',
+            };
+            const sortArray = (dto.sort || []).map((s) => LOCATION_SORT_ALIASES[s?.column]
+                ? { ...s, column: LOCATION_SORT_ALIASES[s.column] }
+                : s);
             const rangeFilters = dto.range_filters || [];
             const dateBetween = dto.date_between;
-            const knownTotalRaw = dto?.knownTotal ??
-                dto?.known_total;
-            const knownTotalVal = knownTotalRaw != null &&
-                !Number.isNaN(Number(knownTotalRaw))
+            const knownTotalRaw = dto?.knownTotal ?? dto?.known_total;
+            const knownTotalVal = knownTotalRaw != null && !Number.isNaN(Number(knownTotalRaw))
                 ? Number(knownTotalRaw)
                 : null;
             if (dto?.jumpToLast || dto.isLastPageMode) {
@@ -693,42 +741,7 @@ let LocationsService = LocationsService_1 = class LocationsService {
          location_branch_mapping.type_id`)
                 .leftJoin(location_child_count_view_entity_1.LocationChildCountView, 'child_count_view', `child_count_view.location_id =
          asset_locations.location_id`)
-                .leftJoin(`(
-          WITH RECURSIVE location_tree AS (
-            SELECT l.location_id,
-                   CAST(l.location_id AS text) AS path_ids,
-                   CAST(l.location_name AS text) AS path_names,
-                   CAST(l.location_type_code AS text) AS path_types,
-                   -- Display path skips Branch / Head Office (type level 0):
-                   -- the Branch column already shows it (NA-2734).
-                   CASE WHEN lt.level = 0 THEN NULL
-                        ELSE CAST(l.location_name AS text) END AS display_names,
-                   1 AS depth
-              FROM asset_locations l
-              LEFT JOIN location_types lt
-                ON lt.type_id = l.location_type_id
-                OR (l.location_type_id IS NULL AND lt.type_code = l.location_type_code)
-             WHERE l.parent_location_id IS NULL
-               AND l.is_deleted = 0
-            UNION ALL
-            SELECT c.location_id,
-                   p.path_ids   || '/'   || CAST(c.location_id AS text),
-                   p.path_names || ' → ' || c.location_name,
-                   p.path_types || ' → ' || c.location_type_code,
-                   CASE WHEN ct.level = 0 THEN p.display_names
-                        ELSE COALESCE(p.display_names || ' → ', '') || c.location_name END,
-                   p.depth + 1
-              FROM asset_locations c
-              JOIN location_tree p ON c.parent_location_id = p.location_id
-              LEFT JOIN location_types ct
-                ON ct.type_id = c.location_type_id
-                OR (c.location_type_id IS NULL AND ct.type_code = c.location_type_code)
-             WHERE c.is_deleted = 0
-               AND p.depth < 100
-          )
-          SELECT location_id, path_ids, path_names, path_types, display_names
-            FROM location_tree
-        )`, 'location_hierarchy', `location_hierarchy.location_id =
+                .leftJoin(LOCATION_TREE_SQL, 'location_hierarchy', `location_hierarchy.location_id =
          asset_locations.location_id`)
                 .leftJoin(location_asset_counts_view_1.LocationAssetCountsView, 'location_asset_count', `location_asset_count.location_id =
          location_branch_mapping.location_mapping_id`)
@@ -791,6 +804,7 @@ let LocationsService = LocationsService_1 = class LocationsService {
                 'MAX(location_hierarchy.path_ids) AS path_ids',
                 'MAX(location_hierarchy.path_types) AS path_types',
             ]);
+            qb.addSelect(HIERARCHY_SORT_SQL, 'hierarchy_sort');
             console.timeEnd('LOCATION-QUERY');
             searchArray.forEach((s, i) => {
                 if (!s.values?.length)
@@ -846,7 +860,13 @@ let LocationsService = LocationsService_1 = class LocationsService {
                 is_active: 'asset_locations.is_active',
                 created_at: 'asset_locations.created_at',
                 hierarchy: 'asset_locations.path COLLATE "C"',
+                hierarchy_sort: HIERARCHY_SORT_SQL,
+                asset_count: 'COALESCE(MAX(location_asset_count.asset_count), 0)',
             };
+            const LOCATION_AGGREGATE_SORTS = ['hierarchy_sort', 'asset_count'];
+            const locationPredicate = LOCATION_AGGREGATE_SORTS.includes(sortArray[0]?.column)
+                ? 'having'
+                : 'where';
             const idColumn = 'location_id';
             const idDbColumn = 'asset_locations.location_id';
             const defaultSort = {
@@ -863,6 +883,7 @@ let LocationsService = LocationsService_1 = class LocationsService {
                     defaultSort,
                     idColumn,
                     idDbColumn,
+                    predicate: locationPredicate,
                     cursor: null,
                     direction: 'next',
                 });
@@ -876,6 +897,7 @@ let LocationsService = LocationsService_1 = class LocationsService {
                     defaultSort,
                     idColumn,
                     idDbColumn,
+                    predicate: locationPredicate,
                     cursor: null,
                     direction: 'next',
                 });
@@ -889,6 +911,7 @@ let LocationsService = LocationsService_1 = class LocationsService {
                     defaultSort,
                     idColumn,
                     idDbColumn,
+                    predicate: locationPredicate,
                     cursor: cursorToken,
                     direction,
                 });
@@ -915,9 +938,7 @@ let LocationsService = LocationsService_1 = class LocationsService {
                 is_favourite: r.is_favourite,
             })));
             console.log('===============================================');
-            const totalPages = total > 0
-                ? Math.max(1, Math.ceil(total / limit))
-                : 1;
+            const totalPages = total > 0 ? Math.max(1, Math.ceil(total / limit)) : 1;
             let pagedRows;
             let meta;
             if (usingOffset) {
@@ -939,8 +960,8 @@ let LocationsService = LocationsService_1 = class LocationsService {
                                 id: last[idColumn],
                             })
                             : null,
-                        hasNextPage: jumpPage < totalPages,
-                        hasPrevPage: jumpPage > 1,
+                        hasNextPage: (jumpToLast ? totalPages : jumpPage) < totalPages,
+                        hasPrevPage: (jumpToLast ? totalPages : jumpPage) > 1,
                     },
                     limit,
                     total,
@@ -958,16 +979,13 @@ let LocationsService = LocationsService_1 = class LocationsService {
                 pagedRows = page.data;
                 if (jumpToLast) {
                     page.hasNextPage = false;
-                    page.hasPrevPage =
-                        total > pagedRows.length;
+                    page.hasPrevPage = total > pagedRows.length;
                 }
                 meta = (0, keyset_pagination_1.buildListMeta)({
                     page,
                     limit,
                     total,
-                    currentPage: jumpToLast
-                        ? totalPages
-                        : 1,
+                    currentPage: jumpToLast ? totalPages : 1,
                 });
             }
             console.time('RESPONSE-MAPPING');
@@ -980,8 +998,7 @@ let LocationsService = LocationsService_1 = class LocationsService {
                     id: r.location_mapping_id,
                     location: {
                         location_mapping_id: r.location_mapping_id,
-                        is_favourite: r.is_favourite === true ||
-                            r.is_favourite === 'true',
+                        is_favourite: r.is_favourite === true || r.is_favourite === 'true',
                         location_id: r.location_id,
                         branch_id: r.branch_id,
                         location_name: r.location_name,
@@ -994,17 +1011,10 @@ let LocationsService = LocationsService_1 = class LocationsService {
                         path: r.path,
                     },
                     hierarchyText,
-                    hierarchy: r.path_ids
-                        ? r.path_ids
-                            .split('/')
-                            .map(Number)
-                        : [],
-                    branchName: r.mapped_branch_name ||
-                        r.branch_branch_name ||
-                        '-',
+                    hierarchy: r.path_ids ? r.path_ids.split('/').map(Number) : [],
+                    branchName: r.mapped_branch_name || r.branch_branch_name || '-',
                     address: {
-                        street: r.location_street_address ||
-                            '-',
+                        street: r.location_street_address || '-',
                         city: r.location_city || '',
                         state: r.location_state || '',
                         country: r.country || '',
@@ -1012,9 +1022,7 @@ let LocationsService = LocationsService_1 = class LocationsService {
                         landmark: r.location_landmark || '',
                     },
                     totalAssetsAssigned: Number(r.asset_count || 0),
-                    status: Number(r.is_active) === 1
-                        ? 'Active'
-                        : 'Inactive',
+                    status: Number(r.is_active) === 1 ? 'Active' : 'Inactive',
                     childCount: Number(r.child_count || 0),
                     branch: {
                         branch_id: r.branch_branch_id,
@@ -1077,7 +1085,7 @@ let LocationsService = LocationsService_1 = class LocationsService {
         mappings.forEach((m) => mappingMap.set(m.location_mapping_id, m.location_id));
         return mappingMap;
     }
-    async deleteLocationsById(ids, userId) {
+    async deleteLocationsById(ids, userId, branchIds = []) {
         console.log('Location ids to delete', ids);
         const rawIds = Array.isArray(ids) ? ids : [ids];
         const inputIds = rawIds.map(Number).filter((id) => Number.isFinite(id));
@@ -1096,9 +1104,28 @@ let LocationsService = LocationsService_1 = class LocationsService {
         if (!locations.length) {
             throw new common_1.NotFoundException('No matching active locations found');
         }
+        let inScopeLocationIds = null;
+        if (branchIds?.length) {
+            const scopedMappings = await this.locationBranchMappingRepo.find({
+                where: {
+                    location_id: (0, typeorm_2.In)(resolvedLocationIds),
+                    branch_id: (0, typeorm_2.In)(branchIds.map(Number)),
+                    is_deleted: 0,
+                },
+                select: ['location_id'],
+            });
+            inScopeLocationIds = new Set(scopedMappings.map((m) => m.location_id));
+        }
         const deletedLocations = [];
         const failedLocations = [];
         for (const location of locations) {
+            if (inScopeLocationIds && !inScopeLocationIds.has(location.location_id)) {
+                failedLocations.push({
+                    name: location.location_name,
+                    reason: 'Location is outside your branch access',
+                });
+                continue;
+            }
             const childCount = await this.locationRepository.count({
                 where: {
                     parent_location_id: location.location_id,
@@ -1118,10 +1145,7 @@ let LocationsService = LocationsService_1 = class LocationsService {
                 select: ['location_mapping_id'],
             });
             const locMappingIds = locMappings.map((m) => m.location_mapping_id);
-            const targetStockLocationIds = [
-                location.location_id,
-                ...locMappingIds,
-            ];
+            const targetStockLocationIds = [location.location_id, ...locMappingIds];
             const totalQuantity = await this.stockRepository
                 .createQueryBuilder('stock')
                 .select('COALESCE(SUM(stock.quantity), 0)', 'sum')
@@ -1272,19 +1296,22 @@ let LocationsService = LocationsService_1 = class LocationsService {
                     .addOrderBy('location.location_name', 'ASC')
                     .getRawMany();
                 return result.map((item) => {
-                    const names = (item.hierarchy_text ?? '').split(' → ').filter(Boolean);
+                    const names = (item.hierarchy_text ?? '')
+                        .split(' → ')
+                        .filter(Boolean);
                     const types = (item.hierarchy_types ?? '').split(' → ');
                     const displayNames = names.filter((_, i) => types[i] !== 'head_office');
                     const ownPath = names.length
                         ? displayNames.join(' → ')
                         : item.location_name;
                     const fullPath = ownPath
-                        ? (item.branch_name ? `${item.branch_name} → ${ownPath}` : ownPath)
+                        ? item.branch_name
+                            ? `${item.branch_name} → ${ownPath}`
+                            : ownPath
                         : (item.branch_name ?? item.location_name);
                     return {
                         location_mapping_id: item.location_mapping_id,
-                        is_favourite: item.is_favourite === true ||
-                            item.is_favourite === 'true',
+                        is_favourite: item.is_favourite === true || item.is_favourite === 'true',
                         location_id: item.location_id,
                         location_name: item.location_name,
                         location_floor: item.location_floor,
@@ -1306,7 +1333,7 @@ let LocationsService = LocationsService_1 = class LocationsService {
                 });
             }
             catch (error) {
-                throw new common_1.BadRequestException(`Error fetching locations dropdown: ${error.message}`);
+                throw new common_1.BadRequestException(`Error fetching locations dropdown: ${(0, safe_error_message_1.safeErrorMessage)(error)}`);
             }
         });
     }
@@ -1324,7 +1351,7 @@ let LocationsService = LocationsService_1 = class LocationsService {
                 .leftJoin('branches', 'mapped_branch', 'mapped_branch.branch_id = location_branch_mapping.branch_id')
                 .leftJoin('location_types', 'location_type', 'location_type.type_id = location_branch_mapping.type_id')
                 .leftJoin(location_child_count_view_entity_1.LocationChildCountView, 'child_count_view', 'child_count_view.location_id = asset_locations.location_id')
-                .leftJoin(location_hierarchy_precomputed_view_entity_1.LocationHierarchyPrecomputedView, 'location_hierarchy', 'location_hierarchy.location_id = asset_locations.location_id')
+                .leftJoin(LOCATION_TREE_SQL, 'location_hierarchy', 'location_hierarchy.location_id = asset_locations.location_id')
                 .leftJoin(location_asset_counts_view_1.LocationAssetCountsView, 'location_asset_count', 'location_asset_count.location_id = location_branch_mapping.location_mapping_id')
                 .where('location_branch_mapping.is_deleted = :deleted', { deleted: 0 })
                 .andWhere('asset_locations.is_deleted = 0');
@@ -1368,10 +1395,10 @@ let LocationsService = LocationsService_1 = class LocationsService {
                 'location_type.type_id AS type_id',
                 'location_type.type_name AS type_name',
                 'location_type.type_code AS type_code',
-                'MAX(location_hierarchy.path_names) AS hierarchy_text',
                 'MAX(location_hierarchy.path_ids) AS path_ids',
                 'MAX(location_hierarchy.path_types) AS path_types',
             ]);
+            qb.addSelect(HIERARCHY_SORT_SQL, 'hierarchy_sort');
             qb.groupBy(`
       asset_locations.location_id,
       branch.branch_id,
@@ -1421,22 +1448,25 @@ let LocationsService = LocationsService_1 = class LocationsService {
                 location_type_code: 'asset_locations.location_type_code',
                 is_active: 'asset_locations.is_active',
                 created_at: 'asset_locations.created_at',
-                hierarchy: 'asset_locations.path',
+                hierarchy: 'asset_locations.path COLLATE "C"',
                 branch_name: 'branch.branch_name',
                 mapped_branch_name: 'mapped_branch.branch_name',
                 asset_count: 'asset_count',
                 child_count: 'child_count',
+                totalAssetsAssigned: 'asset_count',
+                hierarchyText: 'hierarchy_sort',
             };
-            if (sortArray.length) {
-                sortArray.forEach((s) => {
-                    const column = sortColumnMap[s.column];
-                    if (column) {
-                        qb.addOrderBy(column, s.order === 'DESC' ? 'DESC' : 'ASC');
-                    }
+            const exportSorts = sortArray.filter((s) => sortColumnMap[s.column]);
+            if (exportSorts.length) {
+                exportSorts.forEach((s) => {
+                    qb.addOrderBy(sortColumnMap[s.column], (0, keyset_pagination_1.statusSortOrder)(sortColumnMap[s.column], s.order === 'DESC' ? 'DESC' : 'ASC'), s.order === 'DESC' ? 'NULLS LAST' : 'NULLS FIRST');
                 });
+                qb.addOrderBy('location_branch_mapping.location_mapping_id', exportSorts[0].order === 'DESC' ? 'DESC' : 'ASC');
+            }
+            else if (sortArray.length) {
             }
             else {
-                qb.orderBy('asset_locations.path', 'ASC');
+                qb.orderBy('asset_locations.path COLLATE "C"', 'ASC');
             }
             const rows = await qb.getRawMany();
             const workbook = await XlsxPopulate.fromBlankAsync();
@@ -1470,8 +1500,10 @@ let LocationsService = LocationsService_1 = class LocationsService {
                 sheet.cell(row, 1).value(index + 1);
                 sheet.cell(row, 2).value(r.location_name || '-');
                 sheet.cell(row, 3).value(r.location_type_code || '-');
-                sheet.cell(row, 4).value(r.hierarchy_text || '-');
-                sheet.cell(row, 5).value(r.mapped_branch_name || r.branch_branch_name || '-');
+                sheet.cell(row, 4).value(r.hierarchy_sort || '-');
+                sheet
+                    .cell(row, 5)
+                    .value(r.mapped_branch_name || r.branch_branch_name || '-');
                 sheet.cell(row, 6).value(Number(r.asset_count) || 0);
                 sheet.cell(row, 7).value(Number(r.child_count) || 0);
                 sheet
@@ -1504,11 +1536,12 @@ let LocationsService = LocationsService_1 = class LocationsService {
                 sheet.column(col).width(width);
             });
             sheet.freezePanes(2, 1);
+            (0, excel_export_formatting_1.formatExcelTable)(sheet);
             return await workbook.outputAsync();
         }
         catch (error) {
             console.log('Export Locations Error:', error);
-            throw new common_1.BadRequestException(`Error exporting locations: ${error.message}`);
+            throw new common_1.BadRequestException(`Error exporting locations: ${(0, safe_error_message_1.safeErrorMessage)(error)}`);
         }
     }
     async recordMetric(metric, value) {
@@ -1519,7 +1552,7 @@ let LocationsService = LocationsService_1 = class LocationsService {
     }
     async getTypeChain(typeRef) {
         const rawId = typeRef && typeof typeRef === 'object'
-            ? typeRef.value ?? typeRef.type_id ?? typeRef.location_type_id
+            ? (typeRef.value ?? typeRef.type_id ?? typeRef.location_type_id)
             : typeRef;
         const typeId = this.toPositiveIntOrNull(rawId);
         let selected = typeId
@@ -1635,6 +1668,15 @@ let LocationsService = LocationsService_1 = class LocationsService {
                     throw new Error(`Invalid branch '${branchName}'`);
                 }
                 const targetHeader = chainHeaders[chainHeaders.length - 1]?.header;
+                for (const { header } of chainHeaders) {
+                    const cell = String(row[header] ?? '').trim();
+                    if (!cell)
+                        continue;
+                    const nameCheck = (0, location_name_util_1.checkLocationName)(cell);
+                    if ('error' in nameCheck) {
+                        throw new Error(`'${header}' "${cell}": ${nameCheck.error}`);
+                    }
+                }
                 for (let i = 0; i < chainHeaders.length; i++) {
                     const { header, type } = chainHeaders[i];
                     const isTargetType = i === chainHeaders.length - 1;
@@ -1698,7 +1740,7 @@ let LocationsService = LocationsService_1 = class LocationsService {
                 await queryRunner.rollbackTransaction();
                 errorLocations.push({
                     ...row,
-                    reason: error?.message || 'Import failed',
+                    reason: (0, safe_error_message_1.safeErrorMessage)(error, 'Import failed'),
                 });
             }
             finally {
@@ -1791,9 +1833,7 @@ let LocationsService = LocationsService_1 = class LocationsService {
             return existingLocation;
         }
         const parentPath = parentLocation ? parentLocation.path || '/' : '/';
-        const level = parentLocation
-            ? (parentLocation.location_level || 0) + 1
-            : 0;
+        const level = parentLocation ? (parentLocation.location_level || 0) + 1 : 0;
         const address = isTarget
             ? {
                 location_street_address: row['Street'] || null,
@@ -1829,16 +1869,18 @@ let LocationsService = LocationsService_1 = class LocationsService {
         }));
         return savedLocation;
     }
-    async updateLocation(payloadWithId, userId, schema) {
+    async updateLocation(payloadWithId, userId, schema, branchIds = []) {
         const { location_id, ...payload } = payloadWithId;
         const mappingRecord = await this.locationBranchMappingRepo.findOne({
             where: {
                 location_mapping_id: location_id,
                 is_deleted: 0,
             },
-            select: ['location_mapping_id', 'location_id'],
+            select: ['location_mapping_id', 'location_id', 'branch_id'],
         });
-        if (!mappingRecord) {
+        if (!mappingRecord ||
+            (branchIds?.length &&
+                !branchIds.map(Number).includes(Number(mappingRecord.branch_id)))) {
             throw new common_1.HttpException('Location not found', common_1.HttpStatus.NOT_FOUND);
         }
         const actualLocationId = mappingRecord.location_id;
@@ -1848,7 +1890,11 @@ let LocationsService = LocationsService_1 = class LocationsService {
         if (!location) {
             throw new common_1.HttpException('Location not found', common_1.HttpStatus.NOT_FOUND);
         }
-        if (payload?.pincode && !/^[1-9][0-9]{5}$/.test(String(payload.pincode).trim())) {
+        if (typeof payload?.location_name === 'string') {
+            (0, location_name_util_1.validateLocationName)(payload.location_name);
+        }
+        if (payload?.pincode &&
+            !/^[1-9][0-9]{5}$/.test(String(payload.pincode).trim())) {
             throw new common_1.HttpException('Please enter a valid 6-digit pincode.', common_1.HttpStatus.BAD_REQUEST);
         }
         const legacyRows = this.extractLocationRows({ ...payload, location_name: undefined }, payload.location_type_code || location.location_type_code);
@@ -1955,7 +2001,11 @@ let LocationsService = LocationsService_1 = class LocationsService {
                 throw new common_1.HttpException(`Parent location "${newParent.location_name}" is inactive.`, common_1.HttpStatus.BAD_REQUEST);
             }
             const parentMappings = await this.locationBranchMappingRepo.find({
-                where: { location_id: newParent.location_id, is_active: 1, is_deleted: 0 },
+                where: {
+                    location_id: newParent.location_id,
+                    is_active: 1,
+                    is_deleted: 0,
+                },
                 select: ['branch_id'],
             });
             const sharesBranch = parentMappings.some((m) => currentBranchIds.has(Number(m.branch_id)));
@@ -1973,10 +2023,37 @@ let LocationsService = LocationsService_1 = class LocationsService {
                 })
                 : null;
         }
-        if ((parentChangeRequested || typeChangeRequested) && newParent && targetType) {
+        if ((parentChangeRequested || typeChangeRequested) &&
+            newParent &&
+            targetType) {
             const ruleError = await this.checkParentLevelRule(newParent, targetType);
             if (ruleError) {
                 throw new common_1.HttpException(ruleError, common_1.HttpStatus.BAD_REQUEST);
+            }
+        }
+        const nameChanged = newName.trim().toLowerCase() !==
+            String(location.location_name || '')
+                .trim()
+                .toLowerCase();
+        if (nameChanged || parentChangeRequested || typeChangeRequested) {
+            const effectiveParentId = parentChangeRequested
+                ? requestedParentId
+                : (location.parent_location_id ?? null);
+            const effectiveTypeCode = targetType?.type_code ?? location.location_type_code ?? null;
+            const duplicate = await this.locationRepository.findOne({
+                where: {
+                    location_name: (0, location_name_util_1.sameLocationNameWhere)(newName),
+                    location_type_code: effectiveTypeCode ?? (0, typeorm_2.IsNull)(),
+                    parent_location_id: effectiveParentId ?? (0, typeorm_2.IsNull)(),
+                    location_id: (0, typeorm_2.Not)(location.location_id),
+                    is_deleted: 0,
+                },
+            });
+            if (duplicate) {
+                throw new common_1.HttpException({
+                    status: common_1.HttpStatus.CONFLICT,
+                    message: location_name_util_1.LOCATION_NAME_DUPLICATE_OTHER_MESSAGE,
+                }, common_1.HttpStatus.CONFLICT);
             }
         }
         const tenantSchema = this.safeSchema(schema);
@@ -2098,7 +2175,19 @@ let LocationsService = LocationsService_1 = class LocationsService {
         }
         return false;
     }
-    async activateLocations(locationIds, systemUserId) {
+    async isLocationInBranchScope(locationId, branchIds = []) {
+        if (!branchIds?.length)
+            return true;
+        const count = await this.locationBranchMappingRepo.count({
+            where: {
+                location_id: locationId,
+                branch_id: (0, typeorm_2.In)(branchIds.map(Number)),
+                is_deleted: 0,
+            },
+        });
+        return count > 0;
+    }
+    async activateLocations(locationIds, systemUserId, branchIds = []) {
         const rawIds = Array.isArray(locationIds) ? locationIds : [locationIds];
         const inputIds = rawIds.map(Number).filter((id) => Number.isFinite(id));
         const mappingMap = await this.resolveLocationIds(inputIds);
@@ -2109,7 +2198,8 @@ let LocationsService = LocationsService_1 = class LocationsService {
             const location = await this.locationRepository.findOne({
                 where: { location_id: realLocationId, is_deleted: 0 },
             });
-            if (!location) {
+            if (!location ||
+                !(await this.isLocationInBranchScope(location.location_id, branchIds))) {
                 results.push({
                     id,
                     status: 'failed',
@@ -2183,7 +2273,7 @@ let LocationsService = LocationsService_1 = class LocationsService {
             details: results,
         };
     }
-    async deactivateLocations(locationIds, systemUserId) {
+    async deactivateLocations(locationIds, systemUserId, branchIds = []) {
         const rawIds = Array.isArray(locationIds) ? locationIds : [locationIds];
         const inputIds = rawIds.map(Number).filter((id) => Number.isFinite(id));
         const mappingMap = await this.resolveLocationIds(inputIds);
@@ -2194,7 +2284,8 @@ let LocationsService = LocationsService_1 = class LocationsService {
             const location = await this.locationRepository.findOne({
                 where: { location_id: realLocationId, is_deleted: 0 },
             });
-            if (!location) {
+            if (!location ||
+                !(await this.isLocationInBranchScope(location.location_id, branchIds))) {
                 results.push({
                     id,
                     status: 'failed',
@@ -2463,7 +2554,7 @@ let LocationsService = LocationsService_1 = class LocationsService {
             console.log('branchScopedLists', branchScopedLists.size);
             const branchResponse = await this.getAllOrganizationBranches(branchIds);
             const branches = branchResponse.data.map((b) => b.label);
-            console.log("BRANCHES FOR DROPDOWN", branches);
+            console.log('BRANCHES FOR DROPDOWN', branches);
             console.log('Branches Count:', branches.length);
             console.log('Branches:', branches);
             const workbook = await XlsxPopulate.fromBlankAsync();
@@ -2477,7 +2568,7 @@ let LocationsService = LocationsService_1 = class LocationsService {
                 "3. Select the Branch first — location dropdowns only list that branch's locations.",
                 '4. For same-level locations (e.g. Building, Shed, Warehouse): Select only ONE per row. If you select Building, leave Shed and Warehouse blank.',
                 '5. Use dropdown values only where available.',
-                '6. Do not edit header row.',
+                '6. Do not edit header row. Headers shaded red are required; unshaded headers are optional.',
             ];
             instructions.forEach((text, idx) => {
                 mainSheet
@@ -2569,24 +2660,33 @@ let LocationsService = LocationsService_1 = class LocationsService {
             listColumn++;
             const startRow = 8;
             const maxRow = 5000;
-            mainSheet.range(`A${startRow}:A${maxRow}`).dataValidation({
-                type: 'list',
-                formula1: `Data!$A$1:$A$${branches.length}`,
-                allowBlank: true,
-                showErrorMessage: true,
-                errorTitle: 'Invalid Selection',
-                error: 'Please select only from dropdown values',
-            });
+            if (branches.length > 0) {
+                mainSheet.range(`A${startRow}:A${maxRow}`).dataValidation({
+                    type: 'list',
+                    formula1: `Data!$A$1:$A$${branches.length}`,
+                    allowBlank: true,
+                    showErrorMessage: true,
+                    errorTitle: 'Invalid Selection',
+                    error: 'Please select only from dropdown values',
+                });
+            }
             if (keyRow > 0) {
                 const keyLetter = this.toColumnLetter(KEY_COL);
                 const nameLetter = this.toColumnLetter(NAME_COL);
                 const keyTable = `Data!$${keyLetter}$1:$${nameLetter}$${keyRow}`;
+                const columnsWithValues = new Set(Array.from(branchScopedLists.keys()).map((k) => Number(k.split('|')[0])));
                 hierarchyHeaders.forEach((_header, index) => {
+                    if (!columnsWithValues.has(index))
+                        return;
                     const currentType = chainHeaders[index]?.type;
                     const columnLetter = this.toColumnLetter(index + 2);
                     const colRange = `${columnLetter}${startRow}:${columnLetter}${maxRow}`;
                     const siblingColLetters = chainHeaders
-                        .map((c, i) => ({ type: c.type, colLetter: this.toColumnLetter(i + 2), i }))
+                        .map((c, i) => ({
+                        type: c.type,
+                        colLetter: this.toColumnLetter(i + 2),
+                        i,
+                    }))
                         .filter((s) => s.i !== index &&
                         s.type?.level != null &&
                         currentType?.level != null &&
@@ -2614,7 +2714,7 @@ let LocationsService = LocationsService_1 = class LocationsService {
                 });
             }
             const stateColumnIndex = headers.findIndex((h) => h.label === 'State');
-            if (stateColumnIndex !== -1) {
+            if (stateColumnIndex !== -1 && states.length > 0) {
                 const excelColumn = this.toColumnLetter(stateColumnIndex + 1);
                 mainSheet
                     .range(`${excelColumn}${startRow}:${excelColumn}${maxRow}`)
@@ -2628,7 +2728,7 @@ let LocationsService = LocationsService_1 = class LocationsService {
                 });
             }
             const countryColumnIndex = headers.findIndex((h) => h.label === 'Country');
-            if (countryColumnIndex !== -1) {
+            if (countryColumnIndex !== -1 && countries.length > 0) {
                 const excelColumn = this.toColumnLetter(countryColumnIndex + 1);
                 mainSheet
                     .range(`${excelColumn}${startRow}:${excelColumn}${maxRow}`)
@@ -2692,11 +2792,11 @@ let LocationsService = LocationsService_1 = class LocationsService {
         }
         catch (error) {
             console.error('Error fetching branches:', error);
-            throw new common_1.BadRequestException(`Error fetching branches: ${error.message}`);
+            throw new common_1.BadRequestException(`Error fetching branches: ${(0, safe_error_message_1.safeErrorMessage)(error)}`);
         }
     }
-    async getLocationOptions(types, branchId) {
-        return this.dropdownCache.getOrSet(dropdown_entities_1.DROPDOWN.LOCATION, { variant: 'location-options', types, branchId }, async () => {
+    async getLocationOptions(types, branchId, branchIds = []) {
+        return this.dropdownCache.getOrSet(dropdown_entities_1.DROPDOWN.LOCATION, { variant: 'location-options', types, branchId, branchIds }, async () => {
             return await this.withOrgSchema(async (manager) => {
                 const result = {};
                 for (const type of types) {
@@ -2724,6 +2824,11 @@ let LocationsService = LocationsService_1 = class LocationsService {
                     if (branchId) {
                         qb.andWhere('lbm.branch_id = :branchId', { branchId });
                     }
+                    if (branchIds?.length) {
+                        qb.andWhere('lbm.branch_id IN (:...scopeBranchIds)', {
+                            scopeBranchIds: branchIds.map(Number),
+                        });
+                    }
                     const seen = new Set();
                     const data = (await qb.getRawMany()).filter((row) => {
                         const id = Number(row.location_id);
@@ -2749,11 +2854,12 @@ let LocationsService = LocationsService_1 = class LocationsService {
             });
         });
     }
-    async getLocationsWithType(dto) {
+    async getLocationsWithType(dto, branchIds = []) {
         return this.dropdownCache.getOrSet(dropdown_entities_1.DROPDOWN.LOCATION, {
             variant: 'locations-by-type-mapped-fullpath-v2',
             location_type_id: dto?.location_type_id,
             branch_id: dto?.branch_id,
+            branchIds,
         }, async () => {
             const location_type_id = dto?.location_type_id;
             const branch_id = dto?.branch_id;
@@ -2794,6 +2900,11 @@ let LocationsService = LocationsService_1 = class LocationsService {
                 if (branch_id) {
                     query.andWhere('lbm.branch_id = :branch_id', {
                         branch_id: Number(branch_id),
+                    });
+                }
+                if (branchIds?.length) {
+                    query.andWhere('lbm.branch_id IN (:...scopeBranchIds)', {
+                        scopeBranchIds: branchIds.map(Number),
                     });
                 }
                 const rows = await query.getRawMany();
@@ -2920,16 +3031,17 @@ let LocationsService = LocationsService_1 = class LocationsService {
             }
             catch (error) {
                 throw new common_1.BadRequestException(error instanceof Error
-                    ? error.message
+                    ? (0, safe_error_message_1.safeErrorMessage)(error)
                     : 'Failed to fetch grouped locations');
             }
         });
     }
-    async getLocationsByParent(parentLocationId, locationTypeCode) {
+    async getLocationsByParent(parentLocationId, locationTypeCode, branchIds = []) {
         return this.dropdownCache.getOrSet(dropdown_entities_1.DROPDOWN.LOCATION, {
             variant: 'locations-by-parent',
             parent_location_id: parentLocationId,
             location_type_code: locationTypeCode,
+            branchIds,
         }, async () => this.withOrgSchema(async (manager) => {
             const query = manager
                 .getRepository(locations_entity_1.Locations)
@@ -2953,6 +3065,12 @@ let LocationsService = LocationsService_1 = class LocationsService {
                     locationTypeCode,
                 });
             }
+            if (branchIds?.length) {
+                query.andWhere(`location.location_id IN (
+               SELECT lbm.location_id FROM location_branch_mapping lbm
+               WHERE lbm.branch_id IN (:...scopeBranchIds) AND lbm.is_deleted = 0
+             )`, { scopeBranchIds: branchIds.map(Number) });
+            }
             const locations = await query.getMany();
             return {
                 success: true,
@@ -2961,7 +3079,7 @@ let LocationsService = LocationsService_1 = class LocationsService {
             };
         }));
     }
-    async getLocationById(location_id) {
+    async getLocationById(location_id, branchIds = []) {
         console.log('vk Searching location_id:', location_id);
         try {
             const mappingRecord = await this.locationBranchMappingRepo.findOne({
@@ -2969,9 +3087,11 @@ let LocationsService = LocationsService_1 = class LocationsService {
                     location_mapping_id: location_id,
                     is_deleted: 0,
                 },
-                select: ['location_mapping_id', 'location_id'],
+                select: ['location_mapping_id', 'location_id', 'branch_id'],
             });
-            if (!mappingRecord) {
+            if (!mappingRecord ||
+                (branchIds?.length &&
+                    !branchIds.map(Number).includes(Number(mappingRecord.branch_id)))) {
                 throw new common_1.HttpException('Location mapping not found', common_1.HttpStatus.NOT_FOUND);
             }
             console.log('vk Mapping Found:', mappingRecord.location_mapping_id, '=> location_id:', mappingRecord.location_id);
@@ -3050,7 +3170,7 @@ let LocationsService = LocationsService_1 = class LocationsService {
                 });
                 parent_name = parent?.location_name ?? null;
                 parent_type_name = parent
-                    ? (await this.resolveTypeOfLocation(parent))?.type_name ?? null
+                    ? ((await this.resolveTypeOfLocation(parent))?.type_name ?? null)
                     : null;
             }
             let hierarchy = [];
@@ -3102,14 +3222,16 @@ let LocationsService = LocationsService_1 = class LocationsService {
             };
         }
         catch (error) {
-            throw new common_1.HttpException(error.message || 'Internal server error', error.status || common_1.HttpStatus.INTERNAL_SERVER_ERROR);
+            throw new common_1.HttpException((0, safe_error_message_1.safeErrorMessage)(error, 'Internal server error'), error.status || common_1.HttpStatus.INTERNAL_SERVER_ERROR);
         }
     }
-    async toggleFavoriteLocation(location_mapping_id, userId) {
+    async toggleFavoriteLocation(location_mapping_id, userId, branchIds = []) {
         const mapping = await this.locationBranchMappingRepo.findOne({
             where: { location_mapping_id, is_deleted: 0 },
         });
-        if (!mapping) {
+        if (!mapping ||
+            (branchIds?.length &&
+                !branchIds.map(Number).includes(Number(mapping.branch_id)))) {
             throw new common_1.HttpException('Location not found', common_1.HttpStatus.NOT_FOUND);
         }
         const existing = await this.userLocationFavoriteRepo.findOne({
@@ -3121,7 +3243,10 @@ let LocationsService = LocationsService_1 = class LocationsService {
             is_favourite = false;
         }
         else {
-            await this.userLocationFavoriteRepo.save(this.userLocationFavoriteRepo.create({ user_id: userId, location_mapping_id }));
+            await this.userLocationFavoriteRepo.save(this.userLocationFavoriteRepo.create({
+                user_id: userId,
+                location_mapping_id,
+            }));
             is_favourite = true;
         }
         await this.redisService.delByPattern('asset-locations-v2:*');
@@ -3133,7 +3258,7 @@ let LocationsService = LocationsService_1 = class LocationsService {
             is_favourite,
         };
     }
-    async getAllLocationTypes(dto) {
+    async getAllLocationTypes(dto, branchIds = []) {
         console.time('TOTAL-LOCATION-TYPES-SERVICE');
         try {
             const d = dto;
@@ -3146,12 +3271,9 @@ let LocationsService = LocationsService_1 = class LocationsService {
                 : dto.pagination?.page != null
                     ? Number(dto.pagination.page)
                     : undefined;
-            const usingOffset = !!jumpPage &&
-                jumpPage > 1 &&
-                !jumpToLast;
+            const usingOffset = !!jumpPage && jumpPage > 1 && !jumpToLast;
             const knownTotalRaw = d.knownTotal ?? d.known_total;
-            const knownTotalVal = knownTotalRaw != null &&
-                !Number.isNaN(Number(knownTotalRaw))
+            const knownTotalVal = knownTotalRaw != null && !Number.isNaN(Number(knownTotalRaw))
                 ? Number(knownTotalRaw)
                 : null;
             if (jumpToLast) {
@@ -3165,17 +3287,30 @@ let LocationsService = LocationsService_1 = class LocationsService {
                 dto,
                 schema: dto.schema,
                 login_user_id: dto.login_user_id,
-            });
+            }) +
+                `:br:${branchIds
+                    .map(Number)
+                    .sort((a, b) => a - b)
+                    .join(',')}`;
             const cached = await this.redisService.get(cacheKey);
             if (cached) {
                 return cached;
             }
+            const scopeJoinSql = branchIds?.length
+                ? `AND asset_locations.location_id IN (
+           SELECT lbm.location_id FROM location_branch_mapping lbm
+           WHERE lbm.branch_id IN (:...usageScopeBranchIds) AND lbm.is_deleted = 0
+         )`
+                : '';
             const qb = this.locationTypeRepository
                 .createQueryBuilder('location_type')
                 .leftJoin('asset_locations', 'asset_locations', `
           asset_locations.location_type_id = location_type.type_id
           AND asset_locations.is_deleted = 0
-        `)
+          ${scopeJoinSql}
+        `, branchIds?.length
+                ? { usageScopeBranchIds: branchIds.map(Number) }
+                : {})
                 .where('location_type.is_deleted = :deleted', { deleted: 0 })
                 .select([
                 'location_type.type_id AS type_id',
@@ -3219,9 +3354,9 @@ let LocationsService = LocationsService_1 = class LocationsService {
                     is_required: 'location_type.is_required',
                     is_location: 'location_type.is_location',
                     is_occupancy_type: 'location_type.is_occupancy_type',
+                    status: 'location_type.is_active',
                 };
-                const column = columnMap[f.column] ||
-                    `location_type.${f.column}`;
+                const column = columnMap[f.column] || `location_type.${f.column}`;
                 qb.andWhere(`${column} IN (:...values)`, {
                     values: f.values,
                 });
@@ -3230,6 +3365,7 @@ let LocationsService = LocationsService_1 = class LocationsService {
                 JSON.stringify({
                     search: searchArray,
                     filters,
+                    branchIds,
                 });
             const total = await (0, keyset_pagination_1.getCachedCount)(this.redisService, countKey, async () => {
                 const countQb = qb.clone();
@@ -3245,7 +3381,8 @@ let LocationsService = LocationsService_1 = class LocationsService {
                 level: 'location_type.level',
                 sort_order: 'location_type.sort_order',
                 is_active: 'location_type.is_active',
-                usage_count: 'usage_count',
+                is_required: 'location_type.is_required',
+                usage_count: 'COUNT(DISTINCT asset_locations.location_id)',
             };
             const idColumn = 'type_id';
             const idDbColumn = 'location_type.type_id';
@@ -3289,6 +3426,7 @@ let LocationsService = LocationsService_1 = class LocationsService {
                     idDbColumn,
                     cursor: cursorToken,
                     direction,
+                    predicate: 'having',
                 });
             }
             qb.groupBy('location_type.type_id');
@@ -3296,9 +3434,7 @@ let LocationsService = LocationsService_1 = class LocationsService {
                 qb.limit(limit + 1);
             }
             const rows = await qb.getRawMany();
-            const totalPages = total > 0
-                ? Math.max(1, Math.ceil(total / limit))
-                : 1;
+            const totalPages = total > 0 ? Math.max(1, Math.ceil(total / limit)) : 1;
             let pagedRows;
             let meta;
             if (usingOffset) {
@@ -3310,15 +3446,13 @@ let LocationsService = LocationsService_1 = class LocationsService {
                         data: pagedRows,
                         startCursor: first
                             ? (0, keyset_pagination_1.encodeCursor)({
-                                v: first[plan.sortColumn] ??
-                                    null,
+                                v: first[plan.sortColumn] ?? null,
                                 id: first[idColumn],
                             })
                             : null,
                         endCursor: last
                             ? (0, keyset_pagination_1.encodeCursor)({
-                                v: last[plan.sortColumn] ??
-                                    null,
+                                v: last[plan.sortColumn] ?? null,
                                 id: last[idColumn],
                             })
                             : null,
@@ -3341,18 +3475,16 @@ let LocationsService = LocationsService_1 = class LocationsService {
                 pagedRows = pageResult.data;
                 if (jumpToLast) {
                     pageResult.hasNextPage = false;
-                    pageResult.hasPrevPage =
-                        total > pagedRows.length;
+                    pageResult.hasPrevPage = total > pagedRows.length;
                 }
                 meta = (0, keyset_pagination_1.buildListMeta)({
                     page: pageResult,
                     limit,
                     total,
-                    currentPage: jumpToLast
-                        ? totalPages
-                        : jumpPage || 1,
+                    currentPage: jumpToLast ? totalPages : jumpPage || 1,
                 });
             }
+            const unscopedTypeUsage = await this.getLocationTypeUsageUnscoped(pagedRows.map((r) => Number(r.type_id)));
             const data = pagedRows.map((r) => ({
                 type_id: r.type_id,
                 type_name: r.type_name,
@@ -3368,6 +3500,8 @@ let LocationsService = LocationsService_1 = class LocationsService {
                 created_at: r.created_at,
                 updated_at: r.updated_at,
                 usage_count: Number(r.usage_count) || 0,
+                canDelete: !((unscopedTypeUsage.get(Number(r.type_id)) || 0) > 0),
+                canDeactivate: !((unscopedTypeUsage.get(Number(r.type_id)) || 0) > 0),
             }));
             const response = {
                 success: true,
@@ -3388,17 +3522,34 @@ let LocationsService = LocationsService_1 = class LocationsService {
         }
     }
     async createLocationType(payload, userId) {
-        const { type_name, level, type_icon, description, is_occupancy_type, is_active, is_required } = payload;
+        const { type_name, level, type_icon, description, is_occupancy_type, is_active, is_required, } = payload;
         if (!type_name?.trim()) {
             throw new common_1.BadRequestException('Type name is required');
         }
-        if (level == null || !Number.isInteger(Number(level)) || Number(level) < 1) {
+        if (level == null ||
+            !Number.isInteger(Number(level)) ||
+            Number(level) < 1) {
             throw new common_1.BadRequestException('Level is required and must be a whole number of 1 or more');
         }
-        const baseSlug = type_name.trim().toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '');
+        const sameNameType = await this.locationTypeRepository.findOne({
+            where: { type_name: (0, location_name_util_1.sameLocationNameWhere)(type_name), is_deleted: 0 },
+        });
+        if (sameNameType) {
+            throw new common_1.HttpException({
+                status: common_1.HttpStatus.CONFLICT,
+                message: location_name_util_1.LOCATION_TYPE_DUPLICATE_MESSAGE,
+            }, common_1.HttpStatus.CONFLICT);
+        }
+        const baseSlug = type_name
+            .trim()
+            .toLowerCase()
+            .replace(/[^a-z0-9]+/g, '_')
+            .replace(/^_+|_+$/g, '');
         let type_code = baseSlug;
         let suffix = 1;
-        while (await this.locationTypeRepository.findOne({ where: { type_code, is_deleted: 0 } })) {
+        while (await this.locationTypeRepository.findOne({
+            where: { type_code, is_deleted: 0 },
+        })) {
             type_code = `${baseSlug}_${suffix++}`;
         }
         const maxSort = await this.locationTypeRepository
@@ -3424,10 +3575,15 @@ let LocationsService = LocationsService_1 = class LocationsService {
         await this.redisService.delByPattern('location-types*');
         await this.dropdownCache.invalidate(dropdown_entities_1.DROPDOWN.LOCATION_TYPE);
         await this.dropdownCache.invalidate(dropdown_entities_1.DROPDOWN.LOCATION);
-        return { status: 201, success: true, message: 'Location type created successfully', data: saved };
+        return {
+            status: 201,
+            success: true,
+            message: 'Location type created successfully',
+            data: saved,
+        };
     }
     async updateLocationType(payload, userId) {
-        const { type_id, type_name, level, type_icon, description, is_active, is_required, is_occupancy_type } = payload;
+        const { type_id, type_name, level, type_icon, description, is_active, is_required, is_occupancy_type, } = payload;
         const type = await this.locationTypeRepository.findOne({
             where: { type_id, is_deleted: 0 },
         });
@@ -3438,6 +3594,21 @@ let LocationsService = LocationsService_1 = class LocationsService {
             (!Number.isInteger(Number(level)) || Number(level) < 1)) {
             throw new common_1.BadRequestException('Level must be a whole number of 1 or more');
         }
+        if (type_name?.trim()) {
+            const sameNameType = await this.locationTypeRepository.findOne({
+                where: {
+                    type_name: (0, location_name_util_1.sameLocationNameWhere)(type_name),
+                    type_id: (0, typeorm_2.Not)(type.type_id),
+                    is_deleted: 0,
+                },
+            });
+            if (sameNameType) {
+                throw new common_1.HttpException({
+                    status: common_1.HttpStatus.CONFLICT,
+                    message: location_name_util_1.LOCATION_TYPE_DUPLICATE_MESSAGE,
+                }, common_1.HttpStatus.CONFLICT);
+            }
+        }
         const updated = this.locationTypeRepository.merge(type, {
             type_name: type_name?.trim() || type.type_name,
             level: level != null ? Number(level) : type.level,
@@ -3445,7 +3616,9 @@ let LocationsService = LocationsService_1 = class LocationsService {
             description: description !== undefined ? description : type.description,
             is_active: is_active !== undefined ? (is_active ? 1 : 0) : type.is_active,
             is_required: is_required !== undefined ? !!is_required : type.is_required,
-            is_occupancy_type: is_occupancy_type !== undefined ? !!is_occupancy_type : type.is_occupancy_type,
+            is_occupancy_type: is_occupancy_type !== undefined
+                ? !!is_occupancy_type
+                : type.is_occupancy_type,
             updated_at: new Date(),
             updated_by: userId,
         });
@@ -3454,7 +3627,164 @@ let LocationsService = LocationsService_1 = class LocationsService {
         await this.redisService.delByPattern('location-types*');
         await this.dropdownCache.invalidate(dropdown_entities_1.DROPDOWN.LOCATION_TYPE);
         await this.dropdownCache.invalidate(dropdown_entities_1.DROPDOWN.LOCATION);
-        return { status: 200, success: true, message: 'Location type updated successfully', data: saved };
+        return {
+            status: 200,
+            success: true,
+            message: 'Location type updated successfully',
+            data: saved,
+        };
+    }
+    async setLocationTypesActive(typeIds, userId, active) {
+        const ids = this.normalizeLocationTypeIds(typeIds);
+        if (ids.length === 0) {
+            throw new common_1.HttpException('No location type selected', common_1.HttpStatus.BAD_REQUEST);
+        }
+        const types = await this.locationTypeRepository.find({
+            where: { type_id: (0, typeorm_2.In)(ids), is_deleted: 0 },
+        });
+        if (types.length === 0) {
+            throw new common_1.HttpException('Location type not found', common_1.HttpStatus.NOT_FOUND);
+        }
+        const updatable = [];
+        const skipped = [];
+        for (const type of types) {
+            if (!active) {
+                const usage = await this.countLocationsUsingType(type.type_id);
+                if (usage > 0) {
+                    skipped.push(this.buildLocationTypeSkip(type, usage));
+                    continue;
+                }
+            }
+            updatable.push(type);
+        }
+        if (updatable.length > 0) {
+            const now = new Date();
+            for (const type of updatable) {
+                type.is_active = active ? 1 : 0;
+                type.updated_at = now;
+                type.updated_by = userId;
+            }
+            await this.locationTypeRepository.save(updatable);
+            await this.invalidateLocationTypeCaches();
+        }
+        if (updatable.length === 0) {
+            const message = types.length === 1
+                ? `Location type "${types[0].type_name}" is in use and cannot be marked inactive.`
+                : `No location type was marked inactive. ${skipped.length} in use and cannot be marked inactive: ${this.skippedNames(skipped)}.`;
+            return { status: 409, success: false, message, updated_ids: [], skipped };
+        }
+        const verb = active ? 'active' : 'inactive';
+        let message = updatable.length === 1
+            ? `Location type "${updatable[0].type_name}" marked as ${verb}.`
+            : `${updatable.length} location types marked as ${verb}.`;
+        if (skipped.length > 0) {
+            message += ` ${skipped.length} skipped, in use and cannot be marked inactive: ${this.skippedNames(skipped)}.`;
+        }
+        return {
+            status: 200,
+            success: true,
+            message,
+            updated_ids: updatable.map((t) => t.type_id),
+            skipped,
+        };
+    }
+    async deleteLocationTypes(typeIds, userId) {
+        const ids = this.normalizeLocationTypeIds(typeIds);
+        if (ids.length === 0) {
+            throw new common_1.HttpException('No location type selected', common_1.HttpStatus.BAD_REQUEST);
+        }
+        const types = await this.locationTypeRepository.find({
+            where: { type_id: (0, typeorm_2.In)(ids), is_deleted: 0 },
+        });
+        if (types.length === 0) {
+            throw new common_1.HttpException('Location type not found', common_1.HttpStatus.NOT_FOUND);
+        }
+        const deletable = [];
+        const skipped = [];
+        for (const type of types) {
+            const usage = await this.countLocationsUsingType(type.type_id);
+            if (usage > 0) {
+                skipped.push(this.buildLocationTypeSkip(type, usage));
+            }
+            else {
+                deletable.push(type);
+            }
+        }
+        if (deletable.length > 0) {
+            const now = new Date();
+            for (const type of deletable) {
+                type.is_deleted = 1;
+                type.is_active = 0;
+                type.updated_at = now;
+                type.updated_by = userId;
+            }
+            await this.locationTypeRepository.save(deletable);
+            await this.invalidateLocationTypeCaches();
+        }
+        if (deletable.length === 0) {
+            const message = types.length === 1
+                ? `Cannot delete: ${skipped[0].usage_count} location(s) currently use this type.`
+                : `No location type was deleted. ${skipped.length} in use and cannot be deleted: ${this.skippedNames(skipped)}.`;
+            return { status: 409, success: false, message, deleted_ids: [], skipped };
+        }
+        let message = deletable.length === 1
+            ? `Location type "${deletable[0].type_name}" deleted successfully.`
+            : `${deletable.length} location types deleted successfully.`;
+        if (skipped.length > 0) {
+            message += ` ${skipped.length} skipped, in use and cannot be deleted: ${this.skippedNames(skipped)}.`;
+        }
+        return {
+            status: 200,
+            success: true,
+            message,
+            deleted_ids: deletable.map((t) => t.type_id),
+            skipped,
+        };
+    }
+    normalizeLocationTypeIds(typeIds) {
+        return Array.from(new Set((typeIds || [])
+            .map((id) => Number(id))
+            .filter((id) => Number.isFinite(id) && id > 0)));
+    }
+    async getLocationTypeUsageUnscoped(typeIds) {
+        const ids = (typeIds || [])
+            .map((id) => Number(id))
+            .filter((id) => Number.isFinite(id));
+        const usage = new Map();
+        if (ids.length === 0)
+            return usage;
+        const rows = await this.locationRepository
+            .createQueryBuilder('l')
+            .select('l.location_type_id', 'type_id')
+            .addSelect('COUNT(*)', 'cnt')
+            .where('l.location_type_id IN (:...ids)', { ids })
+            .andWhere('l.is_deleted = 0')
+            .groupBy('l.location_type_id')
+            .getRawMany();
+        rows.forEach((r) => usage.set(Number(r.type_id), Number(r.cnt)));
+        return usage;
+    }
+    async countLocationsUsingType(type_id) {
+        return this.locationRepository.count({
+            where: { location_type_id: type_id, is_deleted: 0 },
+        });
+    }
+    buildLocationTypeSkip(type, usage) {
+        return {
+            type_id: type.type_id,
+            type_name: type.type_name,
+            usage_count: usage,
+            reason: `in use by ${usage} location(s)`,
+        };
+    }
+    skippedNames(skipped) {
+        return skipped.map((s) => s.type_name).join(', ');
+    }
+    async invalidateLocationTypeCaches() {
+        await this.redisService.delByPattern('location-types*');
+        await this.redisService.delByPattern('asset-locations:*');
+        await this.dropdownCache.invalidate(dropdown_entities_1.DROPDOWN.LOCATION_TYPE);
+        await this.dropdownCache.invalidate(dropdown_entities_1.DROPDOWN.LOCATION);
     }
     async deleteLocationType(type_id, userId) {
         const type = await this.locationTypeRepository.findOne({
@@ -3483,7 +3813,11 @@ let LocationsService = LocationsService_1 = class LocationsService {
         await this.redisService.delByPattern('location-types*');
         await this.dropdownCache.invalidate(dropdown_entities_1.DROPDOWN.LOCATION_TYPE);
         await this.dropdownCache.invalidate(dropdown_entities_1.DROPDOWN.LOCATION);
-        return { status: 200, success: true, message: 'Location type deleted successfully' };
+        return {
+            status: 200,
+            success: true,
+            message: 'Location type deleted successfully',
+        };
     }
     async validateHierarchy(schema, opts = {}) {
         const tenantSchema = this.safeSchema(schema);
@@ -3748,11 +4082,15 @@ let LocationsService = LocationsService_1 = class LocationsService {
                             location_mapping_id: r.location_mapping_id,
                             location_name: r.location_name,
                             location_type_code: r.location_type_code,
-                            location_type_id: r.location_type_id != null ? Number(r.location_type_id) : null,
+                            location_type_id: r.location_type_id != null
+                                ? Number(r.location_type_id)
+                                : null,
                             location_type_name: r.location_type_name ?? null,
                             level: r.level,
                             is_favourite: !!r.is_favourite,
-                            parent_location_id: r.parent_location_id != null ? Number(r.parent_location_id) : null,
+                            parent_location_id: r.parent_location_id != null
+                                ? Number(r.parent_location_id)
+                                : null,
                             full_path: r.hierarchy_text || r.location_name,
                             branch_id: r.branch_id,
                             branch_name: r.branch_name,
@@ -3777,7 +4115,9 @@ let LocationsService = LocationsService_1 = class LocationsService {
                 const term = search?.trim().toLowerCase();
                 const prune = (node) => {
                     const selfMatch = node.location_name.toLowerCase().includes(term);
-                    const children = node.children.map(prune).filter((c) => c !== null);
+                    const children = node.children
+                        .map(prune)
+                        .filter((c) => c !== null);
                     if (selfMatch || children.length > 0) {
                         return { ...node, children };
                     }
@@ -3789,7 +4129,9 @@ let LocationsService = LocationsService_1 = class LocationsService {
                 }
                 const rowsByBranch = new Map();
                 rows.forEach((r) => {
-                    const key = r.branch_id != null ? `id:${r.branch_id}` : `name:${r.branch_name || 'unassigned'}`;
+                    const key = r.branch_id != null
+                        ? `id:${r.branch_id}`
+                        : `name:${r.branch_name || 'unassigned'}`;
                     if (!rowsByBranch.has(key))
                         rowsByBranch.set(key, []);
                     rowsByBranch.get(key).push(r);
@@ -3834,7 +4176,7 @@ let LocationsService = LocationsService_1 = class LocationsService {
                 return Array.from(branchGroups.values()).sort((a, b) => (a.branch_name || '').localeCompare(b.branch_name || ''));
             }
             catch (error) {
-                throw new common_1.BadRequestException(`Error fetching locations tree: ${error.message}`);
+                throw new common_1.BadRequestException(`Error fetching locations tree: ${(0, safe_error_message_1.safeErrorMessage)(error)}`);
             }
         });
     }

@@ -27,6 +27,10 @@ class UsageUtil {
                 orgId,
                 featureId,
                 currentValue,
+            }, {
+                headers: {
+                    'X-API-KEY': process.env.BILLING_INTERNAL_API_KEY,
+                },
             });
             if (!assetResponse.data.success) {
                 throw new common_1.HttpException(assetResponse.data.message || 'Failed to update usage count in Asset DB', common_1.HttpStatus.BAD_REQUEST);
@@ -43,7 +47,7 @@ class UsageUtil {
                 orgId: billingOrgId,
                 featureId,
                 currentValue,
-            });
+            }, { headers: { 'X-API-KEY': process.env.BILLING_INTERNAL_API_KEY } });
             if (!billingResponse.data.success) {
                 throw new common_1.HttpException(billingResponse.data.message || 'Failed to update usage count in Billing DB', common_1.HttpStatus.BAD_REQUEST);
             }

@@ -18,6 +18,7 @@ const asset_subcategory_entity_1 = require("./entities/asset-subcategory.entity"
 const asset_category_entity_1 = require("../asset-categories/entities/asset-category.entity");
 const asset_field_entity_1 = require("../asset-fields/entities/asset-field.entity");
 const asset_data_module_1 = require("../asset-data/asset-data.module");
+const asset_datum_entity_1 = require("../asset-data/entities/asset-datum.entity");
 const organizational_user_entity_1 = require("../../organizational-profile/entity/organizational-user.entity");
 const typeorm_1 = require("@nestjs/typeorm");
 const asset_categories_module_1 = require("../asset-categories/asset-categories.module");
@@ -35,7 +36,7 @@ exports.AssetSubcategoriesModule = AssetSubcategoriesModule = __decorate([
                 secret: process.env.JWT_SECRET,
                 signOptions: { expiresIn: process.env.JWT_EXPIRATION },
             }),
-            typeorm_1.TypeOrmModule.forFeature([asset_category_entity_1.AssetCategory, asset_subcategory_entity_1.AssetSubcategory, asset_item_entity_1.AssetItem, asset_field_entity_1.AssetField, asset_data_module_1.AssetDataModule, organizational_user_entity_1.User, sessions_entity_1.Session, register_user_login_entity_1.RegisterUserLogin]),
+            typeorm_1.TypeOrmModule.forFeature([asset_category_entity_1.AssetCategory, asset_subcategory_entity_1.AssetSubcategory, asset_item_entity_1.AssetItem, asset_datum_entity_1.AssetDatum, asset_field_entity_1.AssetField, asset_data_module_1.AssetDataModule, organizational_user_entity_1.User, sessions_entity_1.Session, register_user_login_entity_1.RegisterUserLogin]),
             database_module_1.DatabaseModule, asset_categories_module_1.AssetCategoriesModule,
             (0, common_1.forwardRef)(() => auth_module_1.AuthModule),
         ],

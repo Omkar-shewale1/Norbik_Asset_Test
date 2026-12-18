@@ -15,7 +15,7 @@ export declare class AssetsProjectsController {
     getAllProjects(dto: ListViewDto, req: any): Promise<import("src/common/dto/api-response.dto").PaginatedResponseDto<import("./dto/project-response.dto").ProjectListItemDto> | {
         success: boolean;
         message: string;
-        error: any;
+        error: string;
     }>;
     getProjectsDropdown(query: GetProjectsDropdownDto): Promise<ApiResponseDto<ProjectDropdownItemDto[]>>;
     generateProjectCode(): Promise<GenerateProjectCodeResponseDto>;

@@ -61,7 +61,7 @@ export declare class AssetOwnershipStatusService {
     } | {
         status: number;
         message: string;
-        error: any;
+        error: string;
         data?: undefined;
     }>;
     updateAssetOwnershipStatus(updateAssetOwnershipStatusDto: UpdateAssetOwnershipStatusDto): Promise<{
@@ -72,6 +72,7 @@ export declare class AssetOwnershipStatusService {
         };
     }>;
     resolveBulkSelectionIds(dto: any): Promise<number[]>;
+    private getOwnershipIdsInUseUnscoped;
     deleteAssetOwnershipStatus(deleteAssetOwnershipStatusDto: DeleteAssetOwnershipStatusDto): Promise<string>;
     disableAssetOwnershipStatus(deleteAssetOwnershipStatusDto: DeleteAssetOwnershipStatusDto): Promise<string>;
     enableAssetOwnershipStatus(dto: DeleteAssetOwnershipStatusDto): Promise<string>;

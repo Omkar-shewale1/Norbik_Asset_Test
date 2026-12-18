@@ -129,7 +129,7 @@ export declare class StocksService {
             page: number;
             limit: number;
             total: number;
-            scope: "all" | "blocked" | "eligible";
+            scope: "blocked" | "all" | "eligible";
             rows: any[];
             totalPages?: undefined;
         };
@@ -156,7 +156,7 @@ export declare class StocksService {
         rows: {
             page: number;
             limit: number;
-            scope: "all" | "blocked" | "eligible";
+            scope: "blocked" | "all" | "eligible";
             total: number;
             totalPages: number;
             rows: {
@@ -276,7 +276,7 @@ export declare class StocksService {
             page: number;
             limit: number;
             total: number;
-            scope: "all" | "blocked" | "eligible";
+            scope: "blocked" | "all" | "eligible";
             rows: any[];
             totalPages?: undefined;
         };
@@ -303,7 +303,7 @@ export declare class StocksService {
         rows: {
             page: number;
             limit: number;
-            scope: "all" | "blocked" | "eligible";
+            scope: "blocked" | "all" | "eligible";
             total: number;
             totalPages: number;
             rows: {
@@ -475,7 +475,7 @@ export declare class StocksService {
     getSoftwareListViewByPurchaseDate(asset_item_id: number, page?: number, limit?: number, sortField?: string, sortDirection?: 'ASC' | 'DESC', locationFilter?: any[], branchIds?: number[], procurement_id?: number, filterType?: 'ALL' | 'CURRENT' | 'HISTORY', cursor?: any, isLastPageMode?: boolean, direction?: 'next' | 'prev', knownTotal?: number | null): Promise<{
         success: boolean;
         message: string;
-        data: any[];
+        data: any;
         meta: {
             total: number;
             totalPages: number;
@@ -498,6 +498,7 @@ export declare class StocksService {
             asset_image: string;
         };
     }>;
+    assertProcurementInBranches(procurementId: number, branchIds?: number[]): Promise<void>;
     markProcurementForRenewal(procurement_id: number, login_user_id: number, schema: any): Promise<{
         success: boolean;
     }>;
@@ -616,7 +617,7 @@ export declare class StocksService {
         procurement_item_id: number;
     }>;
     private toNumberOrNull;
-    getRenewalHistory(asset_item_id: number, procurement_id?: number): Promise<{
+    getRenewalHistory(asset_item_id: number, procurement_id?: number, branchIds?: number[]): Promise<{
         history: any[];
     }>;
     getBillEditDetails(procurement_item_id: number, branchIds: number[]): Promise<{
@@ -681,7 +682,7 @@ export declare class StocksService {
         data: {
             documents: {
                 name: string;
-                path: string;
+                path: any;
                 size: number;
                 type: string;
                 uploadedDate: Date;

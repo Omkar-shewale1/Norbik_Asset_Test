@@ -53,11 +53,14 @@ const asset_subcategory_entity_1 = require("../asset-subcategories/entities/asse
 const typeorm_2 = require("@nestjs/typeorm");
 const organizational_user_entity_1 = require("../../organizational-profile/entity/organizational-user.entity");
 const XlsxPopulate = __importStar(require("xlsx-populate"));
+const excel_export_formatting_1 = require("../../common/excel/excel-export-formatting");
 const asset_item_entity_1 = require("../asset-items/entities/asset-item.entity");
+const asset_stock_serials_entity_1 = require("../stocks/entities/asset_stock_serials.entity");
 const saveBase64Image_1 = require("../../utils/saveBase64Image");
 const maincategory_helper_functions_1 = require("../../utils/maincategory-helper-functions");
 const dropdown_cache_service_1 = require("../../common/redis/dropdown-cache.service");
 const dropdown_entities_1 = require("../../common/redis/dropdown-entities");
+const safe_error_message_1 = require("../../common/errors/safe-error-message");
 let AssetCategoriesService = class AssetCategoriesService {
     constructor(assetCategoryRepository, assetSubCategoryRepository, AssetItemRepositery, dataSource, dropdownCache) {
         this.assetCategoryRepository = assetCategoryRepository;
@@ -144,6 +147,7 @@ let AssetCategoriesService = class AssetCategoriesService {
                 sheet.cell(row, 2).value(item.main_category_name);
             });
             console.log('📄 Step 10 | Excel sheet created successfully');
+            (0, excel_export_formatting_1.formatExcelTable)(sheet);
             return await workbook.outputAsync();
         }
         catch (error) {
@@ -152,7 +156,7 @@ let AssetCategoriesService = class AssetCategoriesService {
             throw new common_1.BadRequestException('Failed to export Excel');
         }
     }
-    async create(createAssetCategoryDto) {
+    async create(createAssetCategoryDto, verifiedOrgId) {
         try {
             const successCategories = [];
             const errorCategories = [];
@@ -185,7 +189,7 @@ let AssetCategoriesService = class AssetCategoriesService {
                 const now = new Date();
                 let iconPath = createAssetCategoryDto.main_category_icon;
                 if (createAssetCategoryDto.main_category_icon) {
-                    iconPath = await (0, saveBase64Image_1.saveBase64Image)(createAssetCategoryDto.main_category_icon, createAssetCategoryDto.main_category_name);
+                    iconPath = await (0, saveBase64Image_1.saveBase64Image)(createAssetCategoryDto.main_category_icon, createAssetCategoryDto.main_category_name, { orgId: verifiedOrgId });
                 }
                 const newCategory = this.assetCategoryRepository.create({
                     main_category_name: createAssetCategoryDto.main_category_name,
@@ -402,7 +406,33 @@ let AssetCategoriesService = class AssetCategoriesService {
             throw new Error('Error fetching dropdown data.');
         }
     }
+    async getCategoryIdsWithAssetsUnscoped(categoryIds) {
+        const ids = (categoryIds || [])
+            .map((id) => Number(id))
+            .filter((id) => Number.isFinite(id));
+        if (ids.length === 0)
+            return new Set();
+        const rows = await this.assetCategoryRepository.manager
+            .createQueryBuilder()
+            .select('item.main_category_id', 'id')
+            .from(asset_stock_serials_entity_1.AssetStockSerials, 'serial')
+            .innerJoin('serial.asset_data', 'asset')
+            .innerJoin('asset.asset_item', 'item')
+            .where('item.main_category_id IN (:...ids)', { ids })
+            .andWhere('serial.is_deleted = 0')
+            .andWhere('asset.asset_is_deleted = 0')
+            .andWhere('item.is_deleted = 0')
+            .groupBy('item.main_category_id')
+            .getRawMany();
+        return new Set(rows.map((r) => Number(r.id)));
+    }
     async deleteCategory(createAssetCategoryDto) {
+        const inUse = await this.getCategoryIdsWithAssetsUnscoped([
+            createAssetCategoryDto.main_category_id,
+        ]);
+        if (inUse.has(Number(createAssetCategoryDto.main_category_id))) {
+            throw new common_1.BadRequestException('Category is in use and cannot be deleted (it may be used in other branches).');
+        }
         try {
             const existingUser = await this.assetCategoryRepository.findOneBy({
                 main_category_id: createAssetCategoryDto.main_category_id,
@@ -429,10 +459,10 @@ let AssetCategoriesService = class AssetCategoriesService {
         }
         catch (error) {
             console.error('Error in deleteCategory:', error.message);
-            throw new Error(error.message || 'An error occurred while deleting the category.');
+            throw new Error((0, safe_error_message_1.safeErrorMessage)(error, 'An error occurred while deleting the category.'));
         }
     }
-    async bulkDeleteCategories(categoryIds) {
+    async bulkDeleteCategories(categoryIds, verifiedOrgId) {
         if (!Array.isArray(categoryIds) || categoryIds.length === 0) {
             return {
                 success: false,
@@ -442,6 +472,7 @@ let AssetCategoriesService = class AssetCategoriesService {
         }
         const results = [];
         const categoriesToDelete = [];
+        const inUse = await this.getCategoryIdsWithAssetsUnscoped(categoryIds);
         for (const id of categoryIds) {
             const category = await this.assetCategoryRepository.findOneBy({ main_category_id: id });
             if (!category) {
@@ -466,6 +497,15 @@ let AssetCategoriesService = class AssetCategoriesService {
                 });
                 continue;
             }
+            if (inUse.has(Number(id))) {
+                results.push({
+                    id,
+                    status: 'failed',
+                    message: 'Category is in use and cannot be deleted (it may be used in other branches).',
+                    name: category.main_category_name,
+                });
+                continue;
+            }
             categoriesToDelete.push(category);
             results.push({
                 id,
@@ -477,7 +517,9 @@ let AssetCategoriesService = class AssetCategoriesService {
             for (const cat of categoriesToDelete) {
                 console.log('Preparing to delete icon for category:', cat.main_category_icon);
                 if (cat.main_category_icon) {
-                    await (0, maincategory_helper_functions_1.deleteFileIfExists)(cat.main_category_icon);
+                    await (0, maincategory_helper_functions_1.deleteFileIfExists)(cat.main_category_icon, {
+                        orgId: verifiedOrgId,
+                    });
                 }
             }
         }
@@ -569,6 +611,7 @@ let AssetCategoriesService = class AssetCategoriesService {
     async deactivateCategories(categoryIds) {
         const results = [];
         const categoriesToDeactivate = [];
+        const inUse = await this.getCategoryIdsWithAssetsUnscoped(categoryIds);
         for (const id of categoryIds) {
             const category = await this.assetCategoryRepository.findOneBy({ main_category_id: id });
             if (!category) {
@@ -593,6 +636,15 @@ let AssetCategoriesService = class AssetCategoriesService {
                     id,
                     status: 'failed',
                     message: 'Category has active subcategories or items. Cannot inactivate.',
+                    name: category.main_category_name,
+                });
+                continue;
+            }
+            if (inUse.has(Number(id))) {
+                results.push({
+                    id,
+                    status: 'failed',
+                    message: 'Category is in use and cannot be marked inactive (it may be used in other branches).',
                     name: category.main_category_name,
                 });
                 continue;
@@ -636,7 +688,7 @@ let AssetCategoriesService = class AssetCategoriesService {
             details: results,
         };
     }
-    async update(id, updateAssetCategoryDto) {
+    async update(id, updateAssetCategoryDto, verifiedOrgId) {
         if (!id) {
             throw new Error('Department ID Not Present');
         }
@@ -668,11 +720,16 @@ let AssetCategoriesService = class AssetCategoriesService {
         if (updateAssetCategoryDto.main_category_icon) {
             const isBase64 = updateAssetCategoryDto.main_category_icon.startsWith('data:image');
             if (isBase64) {
+                const newIconPath = await (0, saveBase64Image_1.saveBase64Image)(updateAssetCategoryDto.main_category_icon, updateAssetCategoryDto.main_category_name || existingAsset.main_category_name, { orgId: verifiedOrgId });
                 if (existingAsset.main_category_icon) {
-                    await (0, maincategory_helper_functions_1.deleteFileIfExists)(existingAsset.main_category_icon);
+                    await (0, maincategory_helper_functions_1.deleteFileIfExists)(existingAsset.main_category_icon, {
+                        orgId: verifiedOrgId,
+                    });
                 }
-                const newIconPath = await (0, saveBase64Image_1.saveBase64Image)(updateAssetCategoryDto.main_category_icon, updateAssetCategoryDto.main_category_name || existingAsset.main_category_name);
                 updateAssetCategoryDto.main_category_icon = newIconPath;
+            }
+            else if (!(0, maincategory_helper_functions_1.isSafeIconValue)(updateAssetCategoryDto.main_category_icon)) {
+                delete updateAssetCategoryDto.main_category_icon;
             }
         }
         Object.assign(existingAsset, updateAssetCategoryDto);

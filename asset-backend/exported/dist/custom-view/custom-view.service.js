@@ -81,10 +81,15 @@ let CustomViewService = class CustomViewService {
             };
         }
     }
-    async deleteCustomView(id) {
+    async deleteCustomView(id, caller) {
         const view = await this.customViewRepo.findOne({ where: { custom_view_id: id } });
         if (!view)
             throw new common_1.NotFoundException('Custom View not found');
+        if (caller &&
+            (Number(view.user_id) !== Number(caller.tenantUserId) ||
+                Number(view.organization_id) !== Number(caller.organizationId))) {
+            throw new common_1.NotFoundException('Custom View not found');
+        }
         view.is_active = false;
         view.is_deleted = true;
         view.updatedAt = new Date();

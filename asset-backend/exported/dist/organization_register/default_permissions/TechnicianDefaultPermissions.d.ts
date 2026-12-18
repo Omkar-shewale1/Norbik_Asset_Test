@@ -68,17 +68,6 @@ export declare const TechnicianDefaultPermission: ({
     module: number;
     submodule: number;
     actions: {
-        ADD: boolean;
-        VIEW: boolean;
-        EDIT: boolean;
-        IMPORT?: undefined;
-        ASSIGN?: undefined;
-        PRINT?: undefined;
-    };
-} | {
-    module: number;
-    submodule: number;
-    actions: {
         EDIT: boolean;
         VIEW?: undefined;
         ADD?: undefined;

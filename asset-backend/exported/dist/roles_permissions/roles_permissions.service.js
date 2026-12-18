@@ -24,6 +24,8 @@ const typeorm_2 = require("typeorm");
 const roles_permission_entity_1 = require("./entities/roles_permission.entity");
 const notifications_helper_1 = require("../common/notifications/notifications.helper");
 const role_entity_1 = require("../organization_roles_permission/entity/role.entity");
+const role_name_validator_1 = require("./role-name.validator");
+const safe_error_message_1 = require("../common/errors/safe-error-message");
 let RolesPermissionsService = class RolesPermissionsService {
     constructor(rolesPermissionRepository, userRepo, notificationHelper, roleRepository, dataSource, dropdownCache, redisService) {
         this.rolesPermissionRepository = rolesPermissionRepository;
@@ -35,6 +37,7 @@ let RolesPermissionsService = class RolesPermissionsService {
         this.redisService = redisService;
     }
     async createOrganizationRolesPermission(dto, createdBy) {
+        dto = { ...dto, roleName: (0, role_name_validator_1.validateRoleName)(dto.roleName) };
         console.log("dto", dto);
         const userExists = await this.userRepo.findOne({ where: { register_user_login_id: createdBy } });
         if (!userExists) {
@@ -145,7 +148,7 @@ let RolesPermissionsService = class RolesPermissionsService {
         }
         catch (error) {
             console.log(error);
-            throw new common_1.BadRequestException(`Error fetching roles: ${error.message}`);
+            throw new common_1.BadRequestException(`Error fetching roles: ${(0, safe_error_message_1.safeErrorMessage)(error)}`);
         }
     }
     async findAll(searchQuery) {
@@ -211,6 +214,7 @@ let RolesPermissionsService = class RolesPermissionsService {
                     ...role,
                     permissions: null,
                     userCount,
+                    canDelete: userCount === 0,
                     permissionCount: permissionCountResult,
                 };
             }));
@@ -252,6 +256,12 @@ let RolesPermissionsService = class RolesPermissionsService {
         });
         if (!role) {
             throw new common_1.NotFoundException(`Role with ID ${role_id} not found`);
+        }
+        const roleUserCount = await this.rolesPermissionRepository.manager
+            .getRepository(organizational_user_entity_1.User)
+            .count({ where: { role_id, is_active: 1, is_deleted: 0 } });
+        if (roleUserCount > 0) {
+            throw new common_1.BadRequestException('Role is in use and cannot be deleted (it may be used in other branches).');
         }
         role.is_deleted = true;
         role.is_active = false;

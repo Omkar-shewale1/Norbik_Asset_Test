@@ -15,7 +15,7 @@ export declare class ScanScheduleController {
         message?: undefined;
     } | {
         status: boolean;
-        message: any;
+        message: string;
         schedules: any[];
     }>;
     create(body: ScanScheduleInput, req: Request): Promise<{

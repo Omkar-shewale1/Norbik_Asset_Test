@@ -3,5 +3,13 @@
     "x-nextjs-stale-time": "300",
     "x-nextjs-prerender": "1",
     "x-next-cache-tags": "_N_T_/layout,_N_T_/(modules)/layout,_N_T_/(modules)/reports/layout,_N_T_/(modules)/reports/warranty-expiry/layout,_N_T_/(modules)/reports/warranty-expiry/page,_N_T_/reports/warranty-expiry"
+  },
+  "routeCache": {
+    "key": "/route-cache/APP_PAGE/b94d7f9dd4340f7ab3b0c410096f8bebb30f1dd0888728aee2128da017c44709/$/reports/warranty-expiry",
+    "owner": {
+      "kind": "APP_PAGE",
+      "sourceRoute": "/(modules)/reports/warranty-expiry/page"
+    },
+    "isFallback": false
   }
 }

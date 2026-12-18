@@ -27,7 +27,7 @@ export declare class JobsController {
     } | {
         status: boolean;
         message: string;
-        error: any;
+        error: string;
         job?: undefined;
     }>;
     list(status?: string, type?: string, deviceId?: string, agentId?: string, limit?: string, offset?: string): Promise<{
@@ -39,7 +39,7 @@ export declare class JobsController {
     } | {
         status: boolean;
         message: string;
-        error: any;
+        error: string;
         jobs: any[];
         total: number;
     }>;
@@ -56,7 +56,7 @@ export declare class JobsController {
     } | {
         status: boolean;
         message: string;
-        error: any;
+        error: string;
         job?: undefined;
     }>;
     approve(id: string, body: {

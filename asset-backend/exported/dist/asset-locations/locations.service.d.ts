@@ -2,13 +2,13 @@ import { HttpStatus } from '@nestjs/common';
 import { Request } from 'express';
 import { Stock } from 'src/assets-data/stocks/entities/stocks.entity';
 import { AuthService } from 'src/auth/auth.service';
+import { RequestContextService } from 'src/common/context/request-context.service';
 import { ListViewDtoForExcleExport } from 'src/common/listviewDTO/list-view-export-excle.dto copy';
 import { ListViewDto } from 'src/common/listviewDTO/list-view.dto';
 import { MailConfigService } from 'src/common/mail/mail-config.service';
 import { MailService } from 'src/common/mail/mail.service';
 import { NotificationHelper } from 'src/common/notifications/notifications.helper';
 import { DropdownCacheService } from 'src/common/redis/dropdown-cache.service';
-import { RequestContextService } from 'src/common/context/request-context.service';
 import { RedisService } from 'src/common/redis/redis.service';
 import { DatabaseService } from 'src/dynamic-schema/database.service';
 import { Branch } from 'src/organizational-profile/entity/branches.entity';
@@ -22,6 +22,12 @@ import { LocationHierarchyPrecomputedView } from 'src/organizational-profile/vie
 import { DataSource, Repository } from 'typeorm';
 import { GetGroupedLocationsDto } from './dto/get-grouped-location.dto';
 import { UserLocationFavorite } from './entities/user-location-fav';
+export type LocationTypeSkip = {
+    type_id: number;
+    type_name: string;
+    usage_count: number;
+    reason: string;
+};
 export declare class LocationsService {
     private readonly dataSource;
     private readonly databaseService;
@@ -83,7 +89,7 @@ export declare class LocationsService {
     getAllAssetsLocations(dto: ListViewDto, branchIds: number[], userId: number): Promise<unknown>;
     private resolveInternalUserId;
     private resolveLocationIds;
-    deleteLocationsById(ids: number[] | number, userId: number): Promise<{
+    deleteLocationsById(ids: number[] | number, userId: number, branchIds?: number[]): Promise<{
         message: string;
         deletedIds: any[];
         failed: any[];
@@ -157,13 +163,14 @@ export declare class LocationsService {
         };
     }>;
     private resolveOrCreateLocationNode;
-    updateLocation(payloadWithId: any, userId: number, schema?: string): Promise<{
+    updateLocation(payloadWithId: any, userId: number, schema?: string, branchIds?: number[]): Promise<{
         status: HttpStatus;
         message: string;
         data: Locations;
     }>;
     private isDescendantOf;
-    activateLocations(locationIds: number[], systemUserId: number): Promise<{
+    private isLocationInBranchScope;
+    activateLocations(locationIds: number[], systemUserId: number, branchIds?: number[]): Promise<{
         success: boolean;
         message: string;
         details: {
@@ -173,7 +180,7 @@ export declare class LocationsService {
             name?: string;
         }[];
     }>;
-    deactivateLocations(locationIds: number[], systemUserId: number): Promise<{
+    deactivateLocations(locationIds: number[], systemUserId: number, branchIds?: number[]): Promise<{
         success: boolean;
         message: string;
         details: {
@@ -191,8 +198,8 @@ export declare class LocationsService {
     private toColumnLetter;
     generateLocationTemplate(locationType?: any, branchIds?: number[]): Promise<any>;
     getAllOrganizationBranches(branchIds?: number[]): Promise<any>;
-    getLocationOptions(types: string[], branchId?: number): Promise<any>;
-    getLocationsWithType(dto: any): Promise<{
+    getLocationOptions(types: string[], branchId?: number, branchIds?: number[]): Promise<any>;
+    getLocationsWithType(dto: any, branchIds?: number[]): Promise<{
         success: boolean;
         message: string;
         data: any[];
@@ -202,12 +209,12 @@ export declare class LocationsService {
         message: string;
         data: any[];
     }>;
-    getLocationsByParent(parentLocationId: number, locationTypeCode?: string): Promise<{
+    getLocationsByParent(parentLocationId: number, locationTypeCode?: string, branchIds?: number[]): Promise<{
         success: boolean;
         message: string;
         data: Locations[];
     }>;
-    getLocationById(location_id: number): Promise<{
+    getLocationById(location_id: number, branchIds?: number[]): Promise<{
         status: HttpStatus;
         message: string;
         data: {
@@ -245,12 +252,12 @@ export declare class LocationsService {
             stocks: Stock[];
         };
     }>;
-    toggleFavoriteLocation(location_mapping_id: number, userId: number): Promise<{
+    toggleFavoriteLocation(location_mapping_id: number, userId: number, branchIds?: number[]): Promise<{
         status: number;
         success: boolean;
         is_favourite: boolean;
     }>;
-    getAllLocationTypes(dto: ListViewDto): Promise<unknown>;
+    getAllLocationTypes(dto: ListViewDto, branchIds?: number[]): Promise<unknown>;
     createLocationType(payload: any, userId: number): Promise<{
         status: number;
         success: boolean;
@@ -263,6 +270,26 @@ export declare class LocationsService {
         message: string;
         data: LocationType;
     }>;
+    setLocationTypesActive(typeIds: Array<number | string>, userId: number, active: boolean): Promise<{
+        status: number;
+        success: boolean;
+        message: string;
+        updated_ids: number[];
+        skipped: LocationTypeSkip[];
+    }>;
+    deleteLocationTypes(typeIds: Array<number | string>, userId: number): Promise<{
+        status: number;
+        success: boolean;
+        message: string;
+        deleted_ids: number[];
+        skipped: LocationTypeSkip[];
+    }>;
+    private normalizeLocationTypeIds;
+    private getLocationTypeUsageUnscoped;
+    private countLocationsUsingType;
+    private buildLocationTypeSkip;
+    private skippedNames;
+    private invalidateLocationTypeCaches;
     deleteLocationType(type_id: number, userId: number): Promise<{
         status: number;
         success: boolean;

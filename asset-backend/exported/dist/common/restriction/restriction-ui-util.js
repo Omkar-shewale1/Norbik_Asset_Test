@@ -13,7 +13,7 @@ class RestrictionUIUtil {
             const assetResponse = await axios_1.default.post(assetApiUrl, {
                 orgId,
                 featureId,
-            });
+            }, { headers: { 'X-API-KEY': process.env.BILLING_INTERNAL_API_KEY } });
             if (!assetResponse.data.success) {
                 throw new common_1.HttpException(assetResponse.data.message || 'Asset restriction check failed', common_1.HttpStatus.BAD_REQUEST);
             }
@@ -34,7 +34,7 @@ class RestrictionUIUtil {
             const billingResponse = await axios_1.default.post(billingApiUrl, {
                 orgId: billingOrgId,
                 featureId,
-            });
+            }, { headers: { 'X-API-KEY': process.env.BILLING_INTERNAL_API_KEY } });
             if (!billingResponse.data.success) {
                 throw new common_1.HttpException(billingResponse.data.message || 'Billing restriction check failed', common_1.HttpStatus.BAD_REQUEST);
             }

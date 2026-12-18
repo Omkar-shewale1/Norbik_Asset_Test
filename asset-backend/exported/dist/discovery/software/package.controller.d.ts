@@ -17,7 +17,7 @@ export declare class PackageController {
     } | {
         status: boolean;
         message: string;
-        error: any;
+        error: string;
         packages: any[];
     }>;
     get(id: string): Promise<{

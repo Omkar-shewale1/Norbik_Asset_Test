@@ -1,0 +1,10 @@
+import { Logger } from '@nestjs/common';
+export declare const GENERIC_500 = "Internal server error";
+export declare const GENERIC_4XX = "Request could not be processed";
+export declare const LEAK_SIGNS: RegExp;
+export declare function scrubMessage(text: unknown, fallback?: string): string;
+export declare function looksLeaky(value: unknown): boolean;
+export declare function clientMessage(error: unknown, fallback?: string): string;
+export declare function clientStatus(error: unknown): number;
+export declare function logError(logger: Logger, error: unknown, correlationId?: string, where?: string): void;
+export declare function safeErrorMessage(error: unknown, where?: string): string;

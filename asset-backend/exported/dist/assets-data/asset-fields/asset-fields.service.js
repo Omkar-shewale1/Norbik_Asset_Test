@@ -52,6 +52,7 @@ const redis_service_1 = require("../../common/redis/redis.service");
 const keyset_pagination_1 = require("../../common/pagination/keyset-pagination");
 const typeorm_2 = require("typeorm");
 const XlsxPopulate = __importStar(require("xlsx-populate"));
+const excel_export_formatting_1 = require("../../common/excel/excel-export-formatting");
 const asset_datum_entity_1 = require("../asset-data/entities/asset-datum.entity");
 const asset_stock_serials_entity_1 = require("../stocks/entities/asset_stock_serials.entity");
 const asset_field_category_entity_1 = require("./entities/asset-field-category.entity");
@@ -60,6 +61,9 @@ const asset_ownership_status_types_entity_1 = require("./entities/asset-ownershi
 const asset_status_types_entity_1 = require("./entities/asset-status-types.entity");
 const asset_working_status_types_entity_1 = require("./entities/asset-working-status-types.entity");
 const asset_items_fields_mapping_entity_1 = require("../asset-items-fields-mapping/entities/asset-items-fields-mapping.entity");
+const safe_error_message_1 = require("../../common/errors/safe-error-message");
+const MAPPED_ITEM_COUNT_SQL = `(SELECT COUNT(DISTINCT m.asset_item_id) FROM asset_items_fields_mapping m
+        WHERE m.asset_field_id = asset_fields.asset_field_id AND m.aif_is_deleted = 0 AND m.aif_is_active = 1)`;
 let AssetFieldsService = class AssetFieldsService {
     constructor(assetFieldRepository, dataSource, redisService, assetStatusTypeRepository, assetWorkingStatusTypeRepository, assetOwnershipStatusTypeRepository, assetFieldCategoryRepository, assetRepository, assetItemsFieldsMappingRepository, AssetStockSerialsRepository) {
         this.assetFieldRepository = assetFieldRepository;
@@ -228,7 +232,7 @@ let AssetFieldsService = class AssetFieldsService {
             return {
                 status: 500,
                 message: 'An error occurred while fetching the user',
-                error: error.message,
+                error: (0, safe_error_message_1.safeErrorMessage)(error),
             };
         }
     }
@@ -339,6 +343,8 @@ let AssetFieldsService = class AssetFieldsService {
                 category_name: 'category.asset_field_category_name',
                 created_at: 'asset_fields.created_at',
                 updated_at: 'asset_fields.updated_at',
+                asset_field_description: 'asset_fields.asset_field_description',
+                mapped_item_count: MAPPED_ITEM_COUNT_SQL,
             };
             const idColumn = 'asset_field_id';
             const idDbColumn = 'asset_fields.asset_field_id';
@@ -393,6 +399,8 @@ let AssetFieldsService = class AssetFieldsService {
                     category_name: r?.category?.asset_field_category_name ?? null,
                     is_mapped: mappedItemCount > 0,
                     mapped_item_count: mappedItemCount,
+                    canDeactivate: mappedItemCount === 0,
+                    canDelete: mappedItemCount === 0,
                 };
             });
             console.timeEnd('CURSOR_PAGINATION');
@@ -586,6 +594,8 @@ let AssetFieldsService = class AssetFieldsService {
                 is_custom_field: 'asset_fields.is_custom_field',
                 category_name: 'category.asset_field_category_name',
                 created_at: 'asset_fields.created_at',
+                asset_field_description: 'asset_fields.asset_field_description',
+                mapped_item_count: MAPPED_ITEM_COUNT_SQL,
             };
             const idColumn = 'asset_field_id';
             const idDbColumn = 'asset_fields.asset_field_id';
@@ -640,6 +650,8 @@ let AssetFieldsService = class AssetFieldsService {
                     category_name: r?.category?.asset_field_category_name ?? null,
                     is_mapped: mappedItemCount > 0,
                     mapped_item_count: mappedItemCount,
+                    canDeactivate: mappedItemCount === 0,
+                    canDelete: mappedItemCount === 0,
                 };
             });
             console.timeEnd('CURSOR_PAGINATION');
@@ -697,7 +709,7 @@ let AssetFieldsService = class AssetFieldsService {
         catch (error) {
             console.timeEnd('GET_CUSTOM_ASSET_FIELDS_TOTAL');
             console.error('getCustomAssetFields ERROR:', error);
-            throw new common_1.BadRequestException(error.message);
+            throw new common_1.BadRequestException((0, safe_error_message_1.safeErrorMessage)(error));
         }
     }
     async getAssetFieldsDropdown(search) {
@@ -827,6 +839,7 @@ let AssetFieldsService = class AssetFieldsService {
             sheet.cell(index + 2, 6).value(item.asset_field_description || '');
             sheet.cell(index + 2, 8).value(item.created_at?.toISOString() || '');
         });
+        (0, excel_export_formatting_1.formatExcelTable)(sheet);
         return await workbook.outputAsync();
     }
     async getAssetFieldCategoryDropdown() {
@@ -845,6 +858,13 @@ let AssetFieldsService = class AssetFieldsService {
         if (!existingOwnershipStatus) {
             throw new common_1.HttpException({ status: common_1.HttpStatus.NOT_FOUND, message: `Ownership status with ID ${asset_field_id} not found` }, common_1.HttpStatus.NOT_FOUND);
         }
+        const mappedIds = await this.getFieldIdsMappedUnscoped([asset_field_id]);
+        if (mappedIds.has(Number(asset_field_id))) {
+            throw new common_1.HttpException({
+                status: common_1.HttpStatus.BAD_REQUEST,
+                message: 'Field is in use and cannot be deleted (it may be used in other branches).',
+            }, common_1.HttpStatus.BAD_REQUEST);
+        }
         existingOwnershipStatus.is_active = 0;
         existingOwnershipStatus.is_deleted = 1;
         await this.assetFieldRepository.save(existingOwnershipStatus);
@@ -852,6 +872,22 @@ let AssetFieldsService = class AssetFieldsService {
             status: common_1.HttpStatus.OK,
             message: `Ownership status with ID ${asset_field_id} has been deactivated and deleted`,
         };
+    }
+    async getFieldIdsMappedUnscoped(fieldIds) {
+        const ids = (fieldIds || [])
+            .map((id) => Number(id))
+            .filter((id) => Number.isFinite(id));
+        if (ids.length === 0)
+            return new Set();
+        const rows = await this.assetItemsFieldsMappingRepository
+            .createQueryBuilder('mapping')
+            .select('mapping.asset_field_id', 'id')
+            .where('mapping.asset_field_id IN (:...ids)', { ids })
+            .andWhere('mapping.aif_is_deleted = 0')
+            .andWhere('mapping.aif_is_active = 1')
+            .groupBy('mapping.asset_field_id')
+            .getRawMany();
+        return new Set(rows.map((r) => Number(r.id)));
     }
     async activateFields(asset_field_ids) {
         const results = [];
@@ -895,6 +931,7 @@ let AssetFieldsService = class AssetFieldsService {
     async deactivateFields(asset_field_ids) {
         const results = [];
         const itemsToDeactivate = [];
+        const mapped = await this.getFieldIdsMappedUnscoped(asset_field_ids);
         for (const id of asset_field_ids) {
             const item = await this.assetFieldRepository.findOneBy({ asset_field_id: id });
             if (!item) {
@@ -906,6 +943,15 @@ let AssetFieldsService = class AssetFieldsService {
                     id,
                     status: 'failed',
                     message: 'Field is already inactive.',
+                    name: item.asset_field_name,
+                });
+                continue;
+            }
+            if (mapped.has(Number(id))) {
+                results.push({
+                    id,
+                    status: 'failed',
+                    message: 'Field is in use and cannot be marked inactive (it may be used in other branches).',
                     name: item.asset_field_name,
                 });
                 continue;
@@ -1083,6 +1129,8 @@ let AssetFieldsService = class AssetFieldsService {
                 category_name: 'category.asset_field_category_name',
                 created_at: 'asset_fields.created_at',
                 updated_at: 'asset_fields.updated_at',
+                asset_field_description: 'asset_fields.asset_field_description',
+                mapped_item_count: MAPPED_ITEM_COUNT_SQL,
             };
             const defaultSort = { column: 'asset_field_name', order: 'ASC' };
             const requested = sortArray.length > 0 ? sortArray[0] : defaultSort;
@@ -1091,7 +1139,7 @@ let AssetFieldsService = class AssetFieldsService {
                 : 'asset_field_name';
             const sortDbColumn = sortableMap[sortColumn];
             const scanOrder = (requested.order || 'ASC').toUpperCase() === 'DESC' ? 'DESC' : 'ASC';
-            qb.orderBy(sortDbColumn, scanOrder, 'NULLS LAST').addOrderBy('asset_fields.asset_field_id', scanOrder);
+            qb.orderBy(sortDbColumn, (0, keyset_pagination_1.statusSortOrder)(sortDbColumn, scanOrder), scanOrder === 'DESC' ? 'NULLS LAST' : 'NULLS FIRST').addOrderBy('asset_fields.asset_field_id', scanOrder);
             const data = await qb.getMany();
             const workbook = await XlsxPopulate.fromBlankAsync();
             const sheet = workbook.sheet(0);
@@ -1123,6 +1171,7 @@ let AssetFieldsService = class AssetFieldsService {
             headers.forEach((header, i) => {
                 sheet.column(i + 1).width(Math.max(header.length + 10, 15));
             });
+            (0, excel_export_formatting_1.formatExcelTable)(sheet);
             return await workbook.outputAsync();
         }
         catch (error) {

@@ -3,5 +3,13 @@
     "x-nextjs-stale-time": "300",
     "x-nextjs-prerender": "1",
     "x-next-cache-tags": "_N_T_/layout,_N_T_/(modules)/layout,_N_T_/(modules)/organization-profile/layout,_N_T_/(modules)/organization-profile/(pages)/layout,_N_T_/(modules)/organization-profile/(pages)/org/layout,_N_T_/(modules)/organization-profile/(pages)/org/page,_N_T_/organization-profile/org"
+  },
+  "routeCache": {
+    "key": "/route-cache/APP_PAGE/7586fe4a1ee4138c2a2bcddf02c6841a1d5bd84dff1534122db228240269ef14/$/organization-profile/org",
+    "owner": {
+      "kind": "APP_PAGE",
+      "sourceRoute": "/(modules)/organization-profile/(pages)/org/page"
+    },
+    "isFallback": false
   }
 }
